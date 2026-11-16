@@ -1,0 +1,193 @@
+╔═══════════════════════════════════════════════════════════════════════════════╗
+║                        PROJET LINKMARCHES - RÉSUMÉ RAPIDE                      ║
+╚═══════════════════════════════════════════════════════════════════════════════╝
+
+📌 OBJECTIF
+───────────
+Cartographier automatiquement les liens (raccourcis .lnk) entre les affaires
+stockées dans "D:\W\Iveco\serveur" et les représenter sous forme de matrice.
+
+✨ CARACTÉRISTIQUES
+────────────────────
+✓ Identification automatique des affaires (dossiers avec "20XXXXXXX")
+✓ Scan récursif de tous les fichiers .lnk
+✓ Détection des liens inter-affaires
+✓ Construction d'une base de données 3D
+✓ Export en 2 fichiers CSV (synthèse + détail)
+✓ Logs complets en fichier et console
+✓ Gestion d'erreurs robuste
+
+🚀 DÉMARRAGE RAPIDE
+────────────────────
+1. Ouvrir PowerShell
+2. cd "d:\W\Iveco\LinkMarches"
+3. .\RUN.ps1
+4. Attendre 30-60 secondes
+5. Consulter output\RecapLink.csv et output\ListeLink.csv
+
+📂 FICHIERS CLÉS
+─────────────────
+Scripts :
+  • Collect-Links.ps1 ......... Script principal
+  • RUN.ps1 ................... Lanceur
+  • TEST-Validation.ps1 ....... Tests de validation
+
+Documentation :
+  • README.md ................. Vue d'ensemble
+  • SETUP.md .................. Guide d'installation
+  • INDEX.md .................. Carte du projet
+  • EXEMPLE-EXECUTION.md ...... Exemple d'exécution
+  • FONCTIONS.md .............. Détail technique
+  • PARAMETRES.md ............. Configuration avancée
+  • STRUCTURE.md .............. Format des données
+
+Résultats :
+  • output/RecapLink.csv ....... Matrice 2D des affaires
+  • output/ListeLink.csv ....... Détail de chaque lien
+  • logs/execution.log ......... Journal d'exécution
+
+📊 FICHIERS DE SORTIE
+──────────────────────
+
+RecapLink.csv :
+  Format : Matrice de relations
+  Lignes : Affaires sources
+  Colonnes : Affaires cibles
+  Valeurs : Nombre de liens
+  Exemple :
+    ;Affaire_20240001;Affaire_20240002
+    Affaire_20240001;0;3
+    Affaire_20240002;1;0
+
+ListeLink.csv :
+  Format : Détail complet
+  Colonnes : X, Y, Affaire_X, Affaire_Y, Adresse_Lien, Chemin_Fichier_Lié
+  Une ligne = Un lien
+  Exemple :
+    0;1;Affaire_20240001;Affaire_20240002;D:\...\lien.lnk;D:\...\target
+
+🔧 FONCTIONNEMENT
+──────────────────
+1. Initialize-Project
+   └─ Crée les dossiers nécessaires
+
+2. Get-AllAffaires
+   └─ Récupère tous les dossiers avec "20XXXXXXX"
+
+3. Build-LinkDatabase
+   ├─ Pour chaque affaire :
+   │  ├─ Scan-LinksInAffaire
+   │  │  └─ Pour chaque .lnk :
+   │  │     └─ Get-LinkTargetPath
+   │  │        └─ Vérifie si cible = autre affaire
+   │  └─ Stockage en structure 3D
+   
+4. Export-RecapLink
+   └─ Génère matrice CSV
+
+5. Export-ListeLink
+   └─ Génère détail CSV
+
+⚙️ PARAMÈTRES
+──────────────
+Utilisation standard :
+  .\RUN.ps1
+  
+Avec paramètres personnalisés :
+  .\Collect-Links.ps1 `
+    -RootPath "D:\autre\chemin" `
+    -OutputDir "D:\autre\output" `
+    -Verbose $true
+
+Paramètres disponibles :
+  • -RootPath : Chemin racine à scanner (défaut : D:\W\Iveco\serveur)
+  • -OutputDir : Dossier de destination (défaut : d:\W\Iveco\LinkMarches\output)
+  • -Verbose : Afficher les logs en console (défaut : $true)
+
+📈 ÉTAPES DU PROJET
+────────────────────
+Étape 1 : PowerShell (✅ EN COURS)
+  ✓ Collecte automatique des liens
+  ✓ Construction de la base de données
+  ✓ Export en CSV
+
+Étape 2 : VBA Excel (📋 PLANIFIÉE)
+  ○ Mise en forme automatique
+  ○ Graphiques de dépendances
+  ○ Analyse des chaînes critiques
+
+🐛 DÉPANNAGE RAPIDE
+────────────────────
+Aucune affaire trouvée ?
+  → Vérifier que D:\W\Iveco\serveur existe
+  → Vérifier que les dossiers contiennent "20XXXXXXX"
+
+Raccourcis non détectés ?
+  → Vérifier que les fichiers .lnk existent réellement
+  → Consulter logs/execution.log pour erreurs
+
+Erreur de permissions ?
+  → Vérifier accès en lecture à D:\W\Iveco\serveur
+  → Vérifier accès en écriture à d:\W\Iveco\LinkMarches\output
+
+Besoin de plus d'infos ?
+  → Consulter SETUP.md section "Dépannage"
+  → Consulter logs/execution.log
+  → Lancer TEST-Validation.ps1
+
+📚 DOCUMENTATION
+─────────────────
+Niveau Débutant :
+  → README.md (vue d'ensemble)
+  → SETUP.md (installation)
+  → EXEMPLE-EXECUTION.md (ce qui se passe)
+
+Niveau Administrateur :
+  → SETUP.md (installation détaillée)
+  → PARAMETRES.md (configuration avancée)
+  → Créer une tâche planifiée
+
+Niveau Développeur :
+  → FONCTIONS.md (architecture)
+  → STRUCTURE.md (format des données)
+  → Collect-Links.ps1 (code source)
+  → TEST-Validation.ps1 (tests)
+
+💾 STRUCTURE FINALE
+────────────────────
+d:\W\Iveco\LinkMarches/
+├── Documents
+│   ├── README.md (commencer ici)
+│   ├── INDEX.md
+│   ├── SETUP.md
+│   ├── STRUCTURE.md
+│   ├── FONCTIONS.md
+│   ├── PARAMETRES.md
+│   └── EXEMPLE-EXECUTION.md
+├── Scripts
+│   ├── Collect-Links.ps1
+│   ├── RUN.ps1
+│   ├── config.ps1
+│   └── TEST-Validation.ps1
+├── output/ (créé à l'exécution)
+│   ├── RecapLink.csv
+│   └── ListeLink.csv
+└── logs/ (créé à l'exécution)
+    └── execution.log
+
+✅ CHECKLIST PRE-LANCEMENT
+────────────────────────────
+□ D:\W\Iveco\serveur existe ?
+□ Affaires contiennent "20XXXXXXX" ?
+□ PowerShell 5.0+ installé ?
+□ Accès en lecture au serveur ?
+□ Accès en écriture à d:\W\Iveco\LinkMarches ?
+□ Affaires contiennent des .lnk ?
+□ D'accord pour générer 2 CSV + 1 log ?
+
+Tous les ✓ ? Lancez : .\RUN.ps1
+
+═══════════════════════════════════════════════════════════════════════════════
+Projet LinkMarches - Cartographie des dépendances entre affaires
+Version 1.0.0 | Prêt pour exécution | 27 février 2026
+═══════════════════════════════════════════════════════════════════════════════

@@ -1,0 +1,68 @@
+========================================
+VBA - Instructions d'utilisation
+========================================
+
+Fichier : CreerLiensRecapLink.bas
+
+OBJECTIF
+--------
+Crée des liens hypertextes dans l'onglet RecapLink :
+- Dans chaque cellule de quantité (valeur > 0)
+- Le lien pointe vers l'onglet ListeLink, colonne A, 
+  sur la première ligne des liens correspondants (même source, même cible)
+
+
+INSTALLATION
+------------
+1. Ouvrir votre fichier Excel (avec onglets RecapLink et ListeLink)
+2. Activer l'éditeur VBA : Alt+F11
+3. Menu Insertion > Module
+4. Copier-coller le contenu de CreerLiensRecapLink.bas dans le module
+5. Fermer l'éditeur VBA (Alt+Q)
+
+
+UTILISATION
+-----------
+1. Ouvrir le fichier Excel
+2. Alt+F11 pour ouvrir VBA
+3. Dans le module, placer le curseur dans la procédure CreerLiensRecapLink
+4. Appuyer sur F5 pour exécuter
+
+Ou : Affecter la macro à un bouton (Développeur > Insérer > Bouton)
+
+
+STRUCTURE ATTENDUE
+------------------
+Onglet RecapLink :
+  - Ligne 1 : en-têtes (col A vide, colonnes B+ = noms affaires cibles)
+  - Colonne A (lignes 2+) : noms affaires sources
+  - Cellules B2, C2... : quantités de liens
+
+Onglet ListeLink :
+  - Ligne 1 : X, Y, Affaire_X, Affaire_Y, Type_Lien, Adresse_Lien, Chemin_Fichier_Lié
+  - Colonne A : X (index)
+  - Colonne C : Affaire_X
+  - Colonne D : Affaire_Y
+
+
+PROCEDURES DISPONIBLES
+----------------------
+CreerLiensRecapLink      : Liens RecapLink -> ListeLink (quantité vers détail)
+SupprimerLiensRecapLink  : Supprime les liens dans RecapLink
+CreerLiensListeLink      : Liens ListeLink colonne A -> RecapLink (retour)
+SupprimerLiensListeLink  : Supprime les liens dans ListeLink colonne A
+CreerLiensFichiersLnk    : Liens colonne F -> dossier contenant le .lnk
+SupprimerLiensFichiersLnk : Supprime les liens dans colonne F
+CreerLiensDossiersCibles : Liens colonne G -> dossier contenant le fichier lié (sauf __LIENS_ROMPUS)
+SupprimerLiensDossiersCibles : Supprime les liens dans colonne G
+FormaterLignesListeLink   : Alternance blanc/gris clair par paquet de liens (A à G)
+CreerTousLesLiens        : Exécute toutes les créations de liens + formatage
+
+
+RESULTAT
+--------
+- RecapLink : Les cellules avec quantité > 0 sont cliquables et mènent
+  à la première ligne correspondante dans ListeLink.
+- ListeLink : Les cellules de la colonne A (X) sont cliquables et mènent
+  à la cellule correspondante dans RecapLink (navigation retour).
+- Conseillé : Exécuter CreerTousLesLiens pour créer les liens dans les deux sens.

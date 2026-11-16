@@ -1,0 +1,210 @@
+V01 - Reorganisation des dossiers (Nono_bleu, Commandes_Hautes, __Exemple d'arbo_pour Nono_bleu)
+V02 - csv-nomenclature-compare : option Clean-Fic (nettoyage dedup sur V1 et V2, cochee par defaut)
+V03 - csv-nomenclature-compare : entree V1/V2 a 1 ou 2 fichiers (fusion avec gestion des entetes)
+V04 - Creation IHM_NONO : lanceur global des outils Nono_bleu
+V05 - IHM_NONO : masquage de la fenetre console PowerShell
+V06 - IHM_NONO : ajustements UI (largeur/hauteur, titre, suppression ligne de statut)
+V07 - Fichier Versions.txt a la racine ; numero de version dynamique dans le titre de l'IHM
+V08 - IHM_NONO : clic sur le logo Nono ouvre Versions.txt
+V09 - Renommage Comparaison -> Clean-compare ; maj_maquette -> Maj_maquette
+V10 - Commandes_Hautes Comparer : flag OPT-CT / FLF (facteur d'ecarts) ; OPT-CT par defaut
+V11 - Comparer : rapports filtres (OPT-CT = commentaires/CT/OPT ; FLF = FLF seulement)
+V12 - Meilleures similitudes : meme flag OPT-CT / FLF (scoring + rapport filtre)
+V13 - Detail commande : titre avec 1er VAN ; en-tete resultat pleine largeur
+V14 - Suivi-commandes : zone Resultat/Journal agrandie (onglets descends)
+V15 - IHM_NONO : Mes_AHK lance MyAutoHK\Mes_AHK.ahk (AutoHotkey v2 si present)
+V16 - Renommage csv-dedup-cleaner -> cleaner_export
+V17 - Renommage csv-nomenclature-compare -> compare_export
+V18 - Renommage Clean-compare -> Clean-compare_export
+V19 - cleaner_export : pipeline Excel->CSV->clean->Excel (perf)
+V20 - cleaner_export : conversions OpenXML sans Excel COM (corrige 80080005)
+V21 - cleaner_export : journal en direct pendant le traitement
+V22 - compare_export : pipeline Excel->CSV->traitement->Excel (OpenXML, sans COM)
+V23 - Lecture/ecriture Excel en memoire (XmlReader C#, sans CSV temporaire)
+V24 - Drainer RefServeur : tableaux forces (@()) pour Count StrictMode (ramasse BUS)
+V25 - Suivi-commandes : fenetre immediate + sablier pendant l'initialisation
+V26 - DataDoc (6 applis) : fenetre immediate + sablier pendant l'initialisation
+V27 - compare_export : plus de recopie post-ecriture ni dump d'avertissements ligne a ligne
+V28 - DataDoc Search SOP : bouton fer a cheval remet tt/partie sur tt avant ouverture du 1er resultat
+V29 - Search SOP : journal d'ouverture RefServeur + commandes-db dans la zone resultat
+V30 - Drainer : configs UTF-8 (accents) lues correctement dans les champs IHM
+V31 - Search SOP : modeles commandes-db lus en flux (evite OutOfMemory ReadToEnd)
+V32 - Search SOP : bouton chance.png (meme dossier que nono bleu.ico). Au clic : coller le presse-papiers dans Reference(s), vider Crit. Marche, forcer le flag Page, lancer la recherche ; s'il y a au moins une ligne de resultat, ouvrir le PPTX de la premiere ligne a la page Page
+V33 - Search SOP : bouton chance reduit (image 20x20, bouton 24x24) et place a droite sous le libelle Base
+V34 - DataDoc IHM : logo nono bleu detoure dans la barre de titre (fond blanc retire, blanc des yeux conserve). Ico 16/24/32/48 avec alpha 8 bits ; chargement System.Drawing.Icon a la place de ExtractAssociatedIcon (plus de carre blanc)
+V35 - compare_export : colonnes resultat PM et Qt1 decalees de 2 colonnes vers la droite (20/21 -> 22/23). Colonnes 1-19 inchangees, 20 et 21 vides.
+V36 - Renommage Clean-compare_export -> Clean_Compil_Compare (dossier + groupe IHM_NONO)
+V37 - compil_export : fusion V1 (+V1-2), Clean-Fic, jointure SOP (col. 5) et depot du chemin LIEN_HYPERTEXTE en colonne 20. Colonnes SOP index/valeur dans _CONFIG\compil.ps1.
+V38 - compil_export : correction des liens hypertexte (col. 21 : PDF reecrits vers SOPT/*.pptx, virgules -> points, formule inchangee sinon)
+V39 - Drainer : onglet SOPT, ramasse fichier par fichier des references de slideMasters/slideMaster1.xml vers _DATA\SOPT.zip
+V40 - Suivi-commandes Meilleures similitudes : option N VAN plus petit (cochee par defaut), uniquement si le premier VAN est inferieur a celui de la commande saisie
+V41 - Suivi-commandes : boutons en bleu tres leger pour les distinguer des zones de saisie
+V42 - Suivi-commandes : onglets en vert tres leger
+V43 - Clean_Compil_Compare : boutons bleu tres leger et fond vert tres leger (cleaner / compare / compil)
+V44 - Drainer Commandes : journal verbeux en direct pendant la ramasse (affaires, fichiers, export ZIP)
+V45 - Clean_Compil_Compare : fond blanc conserve, seuls les boutons restent en bleu tres leger
+V46 - Drainer SOPT : bouton Exporter CSV (lit SOPT.zip, ecrit SOPT.csv a cote)
+V47 - compil_export : colonne 21 completee via SOPT.zip (LIEN_HYPERTEXTE) seulement si la jointure SOP n'a rien trouve
+V48 - compil_export : case a cocher "Completer col. 21 via SOPT.zip" (cochee par defaut)
+V49 - compil_export : complement SOPT.zip aussi par reference du masque (Cycle 5803078019 -> 13SOP01712_017.pptx)
+V50 - compil_export : fichier SOP optionnel ; sans SOP, le traitement continue sans jointure colonne 21
+V51 - compil_export : SOPT.zip cherche aussi a cote du fichier V1 (ex. __Test\SOPT.zip) si _DATA\SOPT.zip est absent
+V52 - compil_export : SOPT.zip uniquement depuis _DATA (emplacement officiel) ; plus de recherche a cote du V1
+V53 - compil_export : formule col. 21 ecrite en HYPERLINK (virgule) pour eviter la reparation Excel qui perdait LIEN_HYPERTEXTE
+V54 - compil_export : case en-tete en premier ; Clean-Fic et complement col. 21 regroupes dans Etapes
+V55 - IHM_NONO : bouton cleaner_export retire (groupe Clean_Compil_Compare)
+V56 - Renommage compil_export -> boost_export (dossier + IHM_NONO)
+V57 - Renommage Clean_Compil_Compare -> Preparation_export (dossier + groupe IHM_NONO)
+V58 - boost_export : champs Fichier SOP / SOP (2) retires ; colonne 21 uniquement via SOPT.zip
+V59 - compare_export : champs V1 (2) et V2 (2) retires (fusion deja faite par boost_export)
+V60 - compare_export : case Clean-Fic retiree (deja faite par boost_export)
+V61 - compare_export : case archive (logo) a droite de Fichier V1 ; V1 peut etre un .zip de fichiers Excel
+V62 - compare_export : logo archive separe de la coche et dimensionne a la zone
+V63 - compare_export : case archive : V1 est un fichier .csv (plus un .xlsx / .zip)
+V64 - compare_export : clic sur la case archive vide le champ Fichier V1
+V65 - compare_export : mapping archive CSV (unicite +1/-1 et qte 14/17) dans _CONFIG\compare.ps1
+V66 - compare_export : quantites comparees avec point ou virgule decimale
+V67 - compare_export : ligne vide / Fields vide n'interrompt plus le mapping archive
+V68 - compare_export : les lignes vides sont exclues du resultat
+V69 - compare_export : archive CSV UTF-16 et separateur tabulation (en plus du ;)
+V70 - compare_export : ArchiveKeyMap ajoute 13/16 (Excel / CSV)
+V71 - compare_export : archive CSV, doublons d'unicite supprimes avant comparaison
+V72 - compare_export : colonnes 20 et 21 conservees en sortie
+V73 - compare_export : lignes sans Section ignorees (Excel 1 / CSV 5)
+V74 - compare_export : lignes xlsx sans Section ignorees des la lecture
+V75 - boost_export : Clean-Fic = doublons col.20 differente, vide col.20, somme col.14
+V76 - compare_export : archive CSV Clean (col.23 differente, vide col.23, somme col.17)
+V77 - compare_export : Clean archive step 1 inclut aussi la colonne CSV 12
+V78 - compare_export : unicite archive sans 13/16 ; -1 recopie CSV 16 en col. 13
+V79 - IHM_NONO : groupe A venir et bouton Maj maquette retires
+V80 - _CONFIG : datadoc.ps1 renomme en datadoc_EG.ps1 (Maison / Iveco)
+V81 - _CONFIG : BaseName DataDoc EG = EG
+V82 - IHM_NONO : boutons DataDoc Serveur renommes en EG
+V83 - DataDoc : bats Search/Compare Serveur renommes en _EG
+V84 - IHM_NONO : Compare References Excel renomme Compare Ref SOP
+V85 - DataDoc : bats CompareReferencesExcel renommes _CompareRefSOP_EG/_L
+V86 - IHM_NONO : DataDoc en onglets EG / Local (3 boutons chacun)
+V87 - IHM_NONO : suffixes - EG / - Local remis sur les boutons DataDoc
+V88 - IHM_NONO / _CONFIG : onglet DataDoc NG (datadoc_NG.ps1)
+V89 - DataDoc EG : base _DATA\RefServeur.zip renommee RefServeur_EG.zip
+V90 - Drainer : onglet RefServeur EG + onglet RefServeur NG
+V91 - _CONFIG : FormBackColor EG = AliceBlue (comme NG)
+V92 - _CONFIG : FormBackColor SOPT = LightYellow
+V93 - suivi-commandes : recherche numero sans SA, repli automatique +SA
+V94 - suivi-commandes : recherche ignore les espaces avant/apres
+V95 - SOPT : base compacte SOP+Reference (ramasse + boost_export)
+V96 - Maj_maquette : zip OpenXML + notesMaster unique (evite reparation PowerPoint)
+V97 - IHM_NONO : bouton Maj_maquette ajoute
+V98 - IHM_NONO : bouton Histo_PP ajoute
+V99 - Histo_PP : purge au lancement des enregistrements plus vieux que RetentionDays (_CONFIG\histo_pp.ps1)
+V100 - IHM_NONO : Histo_PP en bouton marche/arret (couleur or, sans fenetre console)
+V101 - Histo_PP : script renomme histo_PP.ps1
+V102 - IHM_NONO : Histo_PP et Mes_AHK en bas cote a cote, sans titre
+V103 - IHM_NONO : Mes_AHK passe en or au premier clic et y reste (relance possible)
+V104 - IHM_NONO : onglets DataDoc colores avec FormBackColor EG/NG/Local
+V105 - IHM_NONO : boutons DataDoc inverses (Search References en haut)
+V106 - IHM_NONO : bande a droite des onglets DataDoc = fond IHM
+V107 - IHM_NONO : onglets DataDoc sans relief 3D
+V108 - IHM_NONO : fond de fenetre blanc
+V109 - Drainer : export CSV des auteurs RefServeur EG/NG/Locale vers _DATA
+V110 - Histo_PP : journal deplace vers _DATA\HistoPP.csv
+V111 - exports Drainer et suivi-commandes dans _DATA\EXPORTS
+V112 - IHM_NONO : groupe Manip PP (Maj_maquette + Pre_compo)
+V113 - Pre_compo : compose un PPTX (maquette + 1 page de 4 fichiers)
+V114 - Pre_compo : nom de sortie libre (plus d'obligation P1/PASSERELLE)
+V115 - Pre_compo : construction dossier (base RefServeur + export CSV + critere nom)
+V116 - Pre_compo : poste de sortie (postes.json depuis Poste.csv) comme premier filtre sections
+V117 - Pre_compo : postes.json sans colonne Code
+V118 - boost_export : intitule colonne 20 = SecPos
+V119 - Pre_compo : export .xlsx (filtre SecPos)
+V120 - Pre_compo : postes.json ajoute Dossier depuis Poste.csv
+V121 - Pre_compo : PPTX dans le sous-dossier Dossier du poste (sous le dossier parent)
+V122 - Pre_compo : filtre dossier RefServeur, pieces HS seulement, pages combinees par nom
+V123 - Pre_compo : en cas d'egalite, retenir le fichier le plus recent
+V124 - Pre_compo : pages 100% serie d'un fichier choisi conservees si piece dans l'export
+V125 - Histo_PP : valeurs presse-papiers entre guillemets (guillemets PP -> apostrophes)
+V126 - Histo_PP : journal deplace vers _DATA\EXPORTS\HistoPP.csv
+V127 - compare_export : valeurs numeriques du CSV archive comparees comme des nombres
+V128 - Maj_maquette : recherche Masque_mdl insensible a la casse ; un seul masque = repli ; erreur liste les noms presents
+V129 - Drainer SOPT : flag lignes vides (SOP sans ref, off par defaut) ; versions *_NNN, derniere seulement
+V130 - Drainer SOPT : source Fichier CSV (KY, N° SOP, Indice) en plus du dossier / URL ; CSV par defaut, chemin dans _CONFIG\sopt.ps1
+V131 - Drainer SOPT : KY = references separees par des virgules ; nom PPTX = SOP_indice3.pptx ; colonne Date d'application (veille du ramassage si source URL)
+V132 - Drainer SOPT : par SOP, garder les dates d'application futures et la derniere date deja passee
+V133 - Drainer SOPT : sans date d'application (ramasse URL), garder le dernier indice
+V134 - Drainer SOPT : une date d'application egale a aujourd'hui est aussi retenue
+V135 - boost_export : SOP retenue = derniere version avec date <= aujourd'hui, sinon date future, sinon dernier indice
+V136 - Maj_maquette : la relation de disposition d'une slide est toujours rId1 (PowerPoint ne repare plus le fichier)
+V137 - Maj_maquette : les liens entre slides ne copient plus de slides _import orphelines
+V138 - boost_export : un nombre plus grand qu'un Int32 (ex. 5803206999) ne bloque plus Clean-Fic
+V139 - compare_export : archive CSV, colonne 20 SecPos = section_poste (8834 + 4 = 8834_04)
+V140 - DataDoc : colonne Auteur des recherches remplace le PA par le nom de _DATA\Auteurs.csv
+V141 - DataDoc : 2e colonne Commande = 11 derniers caracteres du Marche ; fenetres de recherche elargies
+V142 - DataDoc : colonne Auteur de la recherche de references reduite de moitie (85 px)
+V143 - Suivi commandes : Path commande devient Path BE, Path methode devient Path methodes
+V144 - boost_export : la recherche SOPT ne plante plus (types d'arguments) en lisant les listes de versions
+V145 - Drainer SOPT CSV : KY eclate apres nettoyage (majuscules, separateurs, ET, ignore moins de 4 caracteres)
+V146 - Maj_maquette : avertissement IHM, version actuelle limitee aux Urbanway (ne pas utiliser pour les GX)
+V147 - Infobulles des icones NONO : Realise par Franck Ginhoux (orthographe Franch corrigee)
+V148 - Drainer SOPT : texte d'info entre guillemets (apostrophe d'au moins ne casse plus le lancement)
+V149 - Search LiveText : plus de console noire au lancement (fenetre masquee, config et git silencieux)
+V150 - Search LiveText : lecture UTF-8 des fichiers _CONFIG (chemin avec accent, ex. Marche)
+V151 - Plani_prod : Maj_Plani genere Plani_prod.html depuis _DATA vers OutputPath (_CONFIG) ; bouton IHM apres Mes_AHK, or au premier clic
+V152 - Plani_prod : OutputPath absolu possible hors projet ; valeurs distinctes Maison et Iveco
+V153 - IHM_NONO : icone a droite de Maj_Plani pour ouvrir Plani_prod.html
+V154 - IHM_NONO : IconPlani.png deplace dans le dossier IHM_NONO
+V155 - IHM_NONO : largeur de fenetre d'origine, les 3 boutons du bas laissent la place a l'icone
+V156 - IHM_NONO : fond noir retire derriere l'icone Plani_prod
+V157 - Plani_prod : Traction.csv depuis l'onglet Position VI (16 colonnes, date du jour)
+V158 - Plani_prod : tableau du jour, commande et modele par VP, postes en heure
+V159 - Plani_prod : index memoire VP vers commande, charge avant la lecture de Traction
+V160 - Plani_prod : un CSV par classeur Traction, fin de nom EG0, EL0 ou NG0
+V161 - Plani_prod : un onglet HTML par ligne EG0, EL0 et NG0
+V162 - Plani_prod : infobulle auteur du premier fichier du poste, via path_poste.json
+V163 - Plani_prod : heure affichee seulement si la date du poste est celle du jour
+V164 - Plani_prod : path_poste.json classe par ligne puis par poste
+V165 - Plani_prod : ramasse ciblee des PPTX du jour, infobulle des noms PA
+V166 - Plani_prod : rapport des fichiers sous le tableau, au survol de la cellule
+V167 - Plani_prod : fenetre Maj_Plani avec journal des actions et de la ramasse
+V168 - Plani_prod : titre Traction Lignes, date du jour en plus petit
+V169 - Plani_prod : recherche et ramasse sur les 8 premiers caracteres du VAN
+V170 - Plani_prod : cellule cliquée en jaune, détail du bas seulement au clic
+V171 - Plani_prod : plus d'infobulle, tableau PowerPoint et auteurs sous le planning
+V172 - EXPORTS : Postes.csv, dossier et sous-dossier de l'arbo EL-EG
+V173 - EXPORTS : PostesGX.csv, meme liste pour l'arbo GX
+V174 - EXPORTS : Postes.csv reconstruit depuis l'arbo EL-EG
+V175 - postes.json reconstruit depuis EXPORTS\Postes.csv
+V176 - Maj_Plani et Pre_compo lisent postes.json ; Poste.csv et path_poste.json retires
+V177 - Plani_prod : ligne et colonne en jaune clair, infos commande dans le cadre du bas
+V178 - Plani_prod : le cadre du bas a la largeur du tableau
+V179 - Plani_prod : heures de la veille en gris, heures proches en gras
+V180 - Plani_prod : lien sur le nom du PowerPoint pour l'ouvrir
+V181 - Drainer : suiveur de marche lu dans le fichier pilotage, affiche dans Plani_prod
+V182 - Plani_prod : le tableau affiche 10 lignes, defilement avec le titre fige
+V183 - Maj_Plani : fenetre sans bouton Lancer ni son explication
+V184 - Plani_prod : colonne Date apres Modele, jour du premier poste
+V185 - Plani_prod : heures du jour en gras, heures proches en orange
+V186 - Plani_prod : intitules de colonne centres
+V187 - Plani_prod : heures des deux jours suivants en texte normal
+V188 - Plani_prod : le tableau s'ouvre sur la premiere date du jour
+V189 - Plani_prod : dates du jour en gras dans la colonne Date
+V190 - boost_export : bouton Apercu retire, Lancer le traitement elargi
+V191 - boost_export : coche d'en-tete retiree, en-tete toujours present
+V192 - boost_export : logo centre sur le groupe Etapes
+V193 - compare_export : coche d'en-tete retiree, en-tete toujours present
+V194 - compare_export : texte explicatif retreci, logo descendu a cote
+V195 - compare_export : phrase Fusion et Clean-Fic retiree du texte explicatif
+V196 - compare_export : bouton Apercu retire, Lancer le traitement elargi
+V197 - IHM_NONO : barre du bas qui lance l'application de test
+V198 - IHM_NONO : barre du bas sans texte, hauteur 5 px
+V199 - Application de test : suiveur et demandes depuis deux classeurs SharePoint
+V200 - Configuration : boutons Actualiser et Fermer retires, Appliquer le profil elargi
+V201 - Drainer : bouton Lancer le ramassage elargi dans l'onglet Commandes
+V202 - Drainer : bouton Lancer le ramassage elargi dans les onglets RefServeur
+V203 - Drainer : bouton Lancer le ramassage elargi dans l'onglet SOPT
+V204 - Drainer : commandes methodes absentes completees depuis le CSV clients
+V205 - Drainer : RA BE et Assistant BE optionnels, affiches dans Plani
+V206 - Recherche references : le fer a cheval lance la recherche en mode tt
+V207 - Drainer : lecture RA BE et Assistant BE retiree de l'onglet Commandes
+V208 - Application de test : pilotage lu dans Sheet1, colonnes J et P
+V209 - Application de test : RA BE et Assistant BE lus dans les colonnes A et B
+V210 - Application de test : journal des xlsm du dossier et des onglets

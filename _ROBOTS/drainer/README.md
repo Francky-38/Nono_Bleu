@@ -1,0 +1,71 @@
+# Drainer — ramassage multi-sources
+
+Robot PowerShell qui regroupe les ramasses de données :
+
+| Onglet | Config (`Nono_bleu\_CONFIG`) | Sortie |
+|--------|------------------------------|--------|
+| **Commandes** | `commandes.ps1` | `_DATA\commandes-db.zip` |
+| **RefServeur EG** | `datadoc_EG.ps1` | `_DATA\RefServeur_EG.zip` |
+| **RefServeur NG** | `datadoc_NG.ps1` | `_DATA\RefServeur_NG.zip` |
+| **RefServeur Locale** | `datadoc_L.ps1` | `_DATA\RefServeur_L.zip` |
+| **SOPT** | `sopt.ps1` | `_DATA\SOPT.zip` |
+
+## Lancement
+
+```bat
+Launch-Gui.bat
+```
+
+ou
+
+```bat
+_ROBOTS\_drainer.bat
+```
+
+```powershell
+.\Show-DrainerGui.ps1
+.\Show-DrainerGui.ps1 -StartTab RefServeur_EG
+.\Show-DrainerGui.ps1 -StartTab RefServeur_NG
+.\Show-DrainerGui.ps1 -StartTab RefServeur_L
+.\Show-DrainerGui.ps1 -StartTab SOPT
+```
+
+## CLI
+
+```powershell
+.\Build-CommandeDatabase.ps1 -Force
+.\Build-RefServeurDatabase.ps1 -Profile EG -Force
+.\Build-RefServeurDatabase.ps1 -Profile NG -Force
+.\Build-RefServeurDatabase.ps1 -Profile Locale -Force
+.\Build-SoptDatabase.ps1 -Force
+.\Build-SoptDatabase.ps1 -Force -KeepEmptySops
+```
+
+## Structure
+
+```
+drainer/
+  Show-DrainerGui.ps1
+  Build-CommandeDatabase.ps1
+  Build-RefServeurDatabase.ps1
+  Build-SoptDatabase.ps1
+  lib/
+    RefServeurCore.ps1
+    SoptDrainerCore.ps1
+```
+
+Configs : `Nono_bleu\_CONFIG\`
+
+## Dépendances
+
+- `Commandes_Hautes\suivi-commandes\lib\CommandeCore.ps1` — commandes
+- `lib\RefServeurCore.ps1` — extraction PPTX RefServeur
+- `lib\SoptDrainerCore.ps1` — extraction SOPT (`ppt/slideMasters/slideMaster1.xml`, fichier par fichier)
+
+## Consommateurs
+
+- **suivi-commandes** — `commandes-db.zip`
+- **Recherche_ref-SOP\DataDoc** — `RefServeur_EG.zip` / `RefServeur_NG.zip` / `RefServeur_L.zip`
+- **SOPT** — `_DATA\SOPT.zip` (colonnes **SOP**, **Reference**, **Date d'application**). Source **Fichier CSV** (defaut) : KY en majuscules, separateurs et ET remplaces par |, references de moins de 4 caracteres ignorees, fichier `N° SOP` + `_` + Indice sur 3 chiffres + `.pptx`, date = colonne Date d'application. Source **Dossier / URL** : references de `slideMaster1.xml`, date = veille du ramassage. Par SOP : toutes les dates d'application du jour et futures, plus la plus recente strictement avant aujourd'hui. Si la SOP n'a aucune date (ramasse URL) : dernier indice `*_NNN`, puis la colonne date vaut la veille du ramassage. SOP sans reference ignorees sauf case **Garder les SOP sans reference** / `-KeepEmptySops`.
+- **SOPT CSV** — bouton **Exporter CSV** : lit `SOPT.zip` et ecrit `_DATA\EXPORTS\SOPT.csv` (`SOP;Reference;Date d'application`) ; meme filtre versions et lignes vides.
+- **RefServeur auteurs** — bouton **Exporter les Auteurs** (onglets EG / NG / Locale) : lit la base ZIP et ecrit `_DATA\EXPORTS\RefServeur_*_Auteurs.csv` (colonne Auteur, uniques)

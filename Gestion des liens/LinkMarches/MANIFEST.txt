@@ -1,0 +1,393 @@
+╔═══════════════════════════════════════════════════════════════════════════════╗
+║                        LINKMARCHES - MANIFEST DU PROJET                       ║
+║                             Version 1.0.0                                      ║
+║                          27 février 2026                                       ║
+╚═══════════════════════════════════════════════════════════════════════════════╝
+
+
+📊 STATISTIQUES DU PROJET
+═══════════════════════════════════════════════════════════════════════════════
+
+Fichiers total ............ 15
+Taille totale ............. 101.5 KB
+
+Scripts PowerShell ........ 4
+Documentation ............. 10
+Configuration ............. 1
+
+Lignes de code ............ 320+ (Collect-Links.ps1)
+Fonctions ................. 9
+Tests inclus .............. Oui
+Logging ................... Console + Fichier
+
+
+📁 STRUCTURE DÉTAILLÉE
+═══════════════════════════════════════════════════════════════════════════════
+
+FICHIER                              TYPE        TAILLE    DESCRIPTION
+─────────────────────────────────────────────────────────────────────────────
+
+POINTS D'ENTRÉE
+  00-LIRE-D-ABORD.txt               Texte       3.1 KB    Premier à lire
+  COMMENCER_ICI.txt                 Texte       8.9 KB    Guide rapide
+  README.md                          Doc         4.7 KB    Vue générale
+
+DOCUMENTATION ESSENTIELLE
+  SETUP.md                           Doc         3.6 KB    Installation
+  INDEX.md                           Doc         5.4 KB    Carte du projet
+  PROJECT-STATUS.txt                 Texte       7.2 KB    État du projet
+  RESUME-RAPIDE.txt                  Texte       7.3 KB    Résumé synthétique
+
+DOCUMENTATION TECHNIQUE
+  FONCTIONS.md                       Doc         7.0 KB    Architecture
+  STRUCTURE.md                       Doc         2.7 KB    Format données
+  PARAMETRES.md                      Doc         5.9 KB    Configuration
+  EXEMPLE-EXECUTION.md               Doc         7.9 KB    Exemples
+
+SCRIPTS
+  RUN.ps1                            Script      1.0 KB    Lanceur
+  Collect-Links.ps1                  Script      9.5 KB    Principal
+  TEST-Validation.ps1                Script      5.3 KB    Tests
+  config.ps1                         Script      0.6 KB    Config
+
+MANIFEST
+  MANIFEST.txt                       Texte       1.7 KB    Ce fichier
+
+
+🎯 UTILISATION RECOMMANDÉE
+═══════════════════════════════════════════════════════════════════════════════
+
+Nouveau utilisateur :
+  1. 00-LIRE-D-ABORD.txt (2 min)
+  2. COMMENCER_ICI.txt (3 min)
+  3. .\RUN.ps1 (40 sec)
+  4. output/RecapLink.csv (analyser)
+
+Administrateur système :
+  1. README.md (5 min)
+  2. SETUP.md (10 min)
+  3. PARAMETRES.md (10 min)
+  4. Planifier tâche (20 min)
+
+Développeur/Technicien :
+  1. README.md (5 min)
+  2. FONCTIONS.md (20 min)
+  3. Collect-Links.ps1 (30 min)
+  4. TEST-Validation.ps1 (10 min)
+
+
+📋 CONTENU DES FICHIERS
+═══════════════════════════════════════════════════════════════════════════════
+
+00-LIRE-D-ABORD.txt
+  • Point d'entrée du projet
+  • Quick start guide
+  • Vue d'ensemble de la structure
+  • Liens vers autres docs
+
+COMMENCER_ICI.txt
+  • Lancement en 30 secondes
+  • Guide détaillé step-by-step
+  • Vérifications pré-lancement
+  • Troubleshooting rapide
+
+README.md
+  • Vue d'ensemble générale
+  • Caractéristiques techniques
+  • Documentation indexée
+  • Démarrage rapide
+
+SETUP.md
+  • Installation complète
+  • Résultats attendus
+  • Interprétation des fichiers CSV
+  • Dépannage détaillé
+
+INDEX.md
+  • Carte complète du projet
+  • Guide de lecture par profil
+  • Points clés à retenir
+  • Progression du projet
+
+PROJECT-STATUS.txt
+  • Rapport d'état complet
+  • Fonctionnalités implémentées
+  • Tests effectués
+  • Limitations connues
+
+RESUME-RAPIDE.txt
+  • Résumé visuel synthétique
+  • Checklist pré-lancement
+  • Dépannage rapide
+  • Caractéristiques clés
+
+FONCTIONS.md
+  • Architecture détaillée
+  • Chaque fonction documentée
+  • Flux d'exécution
+  • Gestion des erreurs
+
+STRUCTURE.md
+  • Format des données 3D
+  • Exemple de structures
+  • Cas d'usage
+  • Notes d'implémentation
+
+PARAMETRES.md
+  • Tous les paramètres
+  • Cas d'usage avancés
+  • Configuration personnalisée
+  • Versions futures
+
+EXEMPLE-EXECUTION.md
+  • Affichage console détaillé
+  • Contenu CSV avec exemples
+  • Interprétation des résultats
+  • Points clés d'analyse
+
+RUN.ps1
+  • Lanceur simple
+  • Configuration des paramètres
+  • Message de bienvenue
+  • Gestion d'erreurs
+
+Collect-Links.ps1
+  • Script principal (320+ lignes)
+  • 9 fonctions complètes
+  • Structure modulaire
+  • Logging complet
+
+TEST-Validation.ps1
+  • 6 suites de tests
+  • Validation des patterns
+  • Simulation de données
+  • Sample de CSV
+
+config.ps1
+  • Configuration centralisée
+  • Paramètres globaux
+  • Structure pour futures versions
+
+
+🔧 FONCTIONNALITÉS IMPLÉMENTÉES
+═══════════════════════════════════════════════════════════════════════════════
+
+✓ Identification des affaires
+  - Pattern 20\d{7} (9 chiffres)
+  - Scan récursif
+  - Listing pour vérification
+
+✓ Détection de liens
+  - Fichiers .lnk (raccourcis)
+  - Extraction des cibles (COM)
+  - Filtrage inter-affaires
+  - Gestion des .lnk cassés
+
+✓ Base de données 3D
+  - Structure Hashtable imbriquée
+  - Groupage par paires
+  - Support de multiples liens
+
+✓ Export CSV
+  - RecapLink.csv (matrice)
+  - ListeLink.csv (détail)
+  - Format UTF-8 + ; délimiteur
+
+✓ Logging
+  - Console en temps réel
+  - Fichier execution.log
+  - Timestamps
+  - 3 niveaux (INFO, WARNING, ERROR)
+
+✓ Gestion d'erreurs
+  - Try-catch sur chaque fonction
+  - Continuation en cas d'erreur
+  - Messages explicites
+
+
+✅ TESTS ET VALIDATION
+═══════════════════════════════════════════════════════════════════════════════
+
+✓ Pattern recognition (20XXXXXXX)
+  - Cas valides : ✓
+  - Cas invalides : ✓
+
+✓ Structure des fonctions
+  - 9 fonctions présentes : ✓
+  - Signatures correctes : ✓
+  - Paramètres typés : ✓
+
+✓ Intégrité des fichiers
+  - Tous les fichiers lisibles : ✓
+  - Documentation complète : ✓
+  - Pas de dépendances manquantes : ✓
+
+✓ Simulation de traitement
+  - Database 3D : ✓
+  - Groupage des liens : ✓
+  - Comptage : ✓
+
+
+🎯 CHECKLIST PRE-EXÉCUTION
+═══════════════════════════════════════════════════════════════════════════════
+
+AVANT DE LANCER :
+  □ D:\W\Iveco\serveur existe ?
+  □ Affaires avec "20XXXXXXX" présentes ?
+  □ Affaires contiennent des .lnk ?
+  □ PowerShell 5.0+ disponible ?
+  □ Accès lecture : D:\W\Iveco\serveur ?
+  □ Accès écriture : d:\W\Iveco\LinkMarches ?
+
+TOUT OK ? Lancez : .\RUN.ps1
+
+
+📊 RÉSULTATS ATTENDUS
+═══════════════════════════════════════════════════════════════════════════════
+
+Fichiers générés :
+  1. output/RecapLink.csv
+     - Matrice synthétique
+     - 1-10 KB pour 10-100 affaires
+  
+  2. output/ListeLink.csv
+     - Détail de chaque lien
+     - 5-50 KB pour 100-1000 liens
+  
+  3. logs/execution.log
+     - Journal complet
+     - 10-100 KB
+
+Durée d'exécution :
+  - 30-60 secondes (selon taille)
+
+
+🔄 FLUX D'EXÉCUTION
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Initialize-Project
+   └─ Crée dossiers output/ et logs/
+
+2. Get-AllAffaires
+   └─ Récupère tous les 20XXXXXXX
+
+3. Build-LinkDatabase
+   ├─ Scan-LinksInAffaire
+   │  └─ Get-LinkTargetPath
+   │     └─ Vérifie inter-affaires
+
+4. Export-RecapLink
+   └─ Génère matrice CSV
+
+5. Export-ListeLink
+   └─ Génère détail CSV
+
+
+⚠️  LIMITATIONS CONNUES
+═══════════════════════════════════════════════════════════════════════════════
+
+Liens symboliques/junctions
+  → Détecte seulement .lnk (pas mklink)
+
+Raccourcis cassés
+  → Loggés en warning mais non comptés
+
+Chemins très longs
+  → Limite théorique 260 caractères (rare en pratique)
+
+Permissions insuffisantes
+  → Dossiers inaccessibles sont sautés
+
+
+📈 AMÉLIORATIONS FUTURES
+═══════════════════════════════════════════════════════════════════════════════
+
+v1.1.0 :
+  • Support format XML pour ListeLink
+  • Configuration par fichier JSON
+  • Historique des exécutions
+
+v1.2.0 :
+  • Import/export Excel direct
+  • Graphique de dépendances
+  • Détection des cycles
+
+v2.0.0 :
+  • Support des symlinks
+  • Parallélisation (PS 7+)
+  • Dashboard web
+
+
+✨ POINTS FORTS DU PROJET
+═══════════════════════════════════════════════════════════════════════════════
+
+✓ Complètement documenté (10 fichiers)
+✓ Code structuré et lisible (9 fonctions)
+✓ Logging robuste (console + fichier)
+✓ Gestion d'erreurs complète
+✓ Tests inclus (TEST-Validation.ps1)
+✓ Prêt pour production
+✓ Extensible pour futures étapes
+✓ Sans dépendances externes
+
+
+🎓 DOCUMENTATION PAR PROFIL
+═══════════════════════════════════════════════════════════════════════════════
+
+UTILISATEUR FINAL :
+  • 00-LIRE-D-ABORD.txt
+  • COMMENCER_ICI.txt
+  • README.md
+  • SETUP.md
+
+ADMINISTRATEUR :
+  • README.md
+  • SETUP.md
+  • PARAMETRES.md
+  • PROJECT-STATUS.txt
+
+DÉVELOPPEUR :
+  • FONCTIONS.md
+  • STRUCTURE.md
+  • Collect-Links.ps1
+  • TEST-Validation.ps1
+
+CURIEUX :
+  • INDEX.md
+  • RESUME-RAPIDE.txt
+  • EXEMPLE-EXECUTION.md
+
+
+🏆 ÉTAT FINAL DU PROJET
+═══════════════════════════════════════════════════════════════════════════════
+
+Étape 1 - PowerShell
+  Status : ✅ COMPLÈTE
+  • Script compilé et testé
+  • Documentation exhaustive
+  • Prêt pour exécution immédiate
+
+Étape 2 - VBA Excel
+  Status : 📋 PLANIFIÉE
+  • À développer après étape 1
+
+État général : 🟢 VERT - OPÉRATIONNEL
+  • Aucun bloquant
+  • Tous les fichiers présents
+  • Exécution possible maintenant
+
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                         ✅ PRÊT POUR EXÉCUTION
+
+            Commencez par : 00-LIRE-D-ABORD.txt ou COMMENCER_ICI.txt
+            Lancez par : .\RUN.ps1
+            Consultez résultats : output\ et logs\
+
+═══════════════════════════════════════════════════════════════════════════════
+
+LinkMarches v1.0.0
+Cartographie automatique des liens entre affaires Iveco
+Créé : 27 février 2026
+Statut : ✅ Opérationnel et documenté

@@ -1,0 +1,281 @@
+╔═══════════════════════════════════════════════════════════════════════════════╗
+║                                                                               ║
+║                   🎯 LINKMARCHES - POINT D'ENTRÉE DU PROJET 🎯                ║
+║                                                                               ║
+║                    Cartographie des liens entre affaires Iveco               ║
+║                                                                               ║
+╚═══════════════════════════════════════════════════════════════════════════════╝
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 🚀 TRÈS PRESSÉ ? (2 minutes max)                                              │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+1. Ouvrir PowerShell
+2. Taper :  cd "d:\W\Iveco\LinkMarches"
+3. Taper :  .\RUN.ps1
+4. Attendre ~40 secondes
+5. Ouvrir :  output\RecapLink.csv et output\ListeLink.csv
+
+Voilà ! ✓
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 📚 DÉBUTANT ? Lisez dans cet ordre :                                          │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+1️⃣   COMMENCER_ICI.txt (vous ici)
+     └─ Première orientation - 3 min
+
+2️⃣   README.md
+     └─ Vue d'ensemble - 5 min
+
+3️⃣   SETUP.md
+     └─ Guide d'installation - 5 min
+
+4️⃣   .\RUN.ps1
+     └─ Lancer le script - 40 sec
+
+5️⃣   output/RecapLink.csv
+     └─ Analyser les résultats - 10+ min
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 👨‍💼 ADMINISTRATEUR ? Points clés :                                              │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+✓ SETUP.md - Guide complet
+✓ PARAMETRES.md - Configuration avancée
+✓ PROJECT-STATUS.txt - État du projet
+✓ Création de tâche planifiée (voir PARAMETRES.md)
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 👨‍💻 DÉVELOPPEUR ? Architecture :                                               │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+✓ FONCTIONS.md - Architecture détaillée
+✓ Collect-Links.ps1 - Code source
+✓ TEST-Validation.ps1 - Tests
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 📁 FICHIERS DU PROJET (14 fichiers)                                           │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+COMMENCEZ PAR CES 3 :
+  📄 00-LIRE-D-ABORD.txt ........ Vous êtes ici
+  📄 COMMENCER_ICI.txt .......... Guide rapide (3 min)
+  📄 README.md .................. Vue d'ensemble (5 min)
+
+DOCUMENTATION (8 fichiers) :
+  📄 README.md .................. Vue d'ensemble générale
+  📄 INDEX.md ................... Carte complète du projet
+  📄 SETUP.md ................... Guide d'installation détaillé
+  📄 RESUME-RAPIDE.txt .......... Résumé synthétique
+  📄 EXEMPLE-EXECUTION.md ....... Ce qu'il se passe lors de l'exécution
+  📄 STRUCTURE.md ............... Format des données (CSV)
+  📄 FONCTIONS.md ............... Détail technique de chaque fonction
+  📄 PARAMETRES.md .............. Configuration avancée et cas d'usage
+  📄 PROJECT-STATUS.txt ......... Rapport d'état du projet
+
+SCRIPTS (4 fichiers) :
+  🔧 RUN.ps1 .................... Lanceur (à utiliser)
+  🔧 Collect-Links.ps1 .......... Script principal
+  🔧 config.ps1 ................. Configuration
+  🔧 TEST-Validation.ps1 ........ Tests de validation
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ ✨ RÉSULTAT DE L'EXÉCUTION                                                     │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+Après .\RUN.ps1, vous obtiendrez 3 fichiers :
+
+📊 output/RecapLink.csv
+   └─ Matrice synthétique des relations entre affaires
+   └─ Format : Affaires en lignes et colonnes, nombre de liens aux intersections
+   └─ Exemple : Affaire_20240001 → 3 liens vers Affaire_20240002
+
+📊 output/ListeLink.csv
+   └─ Détail complet de chaque lien trouvé
+   └─ Colonnes : X, Y, Affaire_X, Affaire_Y, Adresse_Lien, Chemin_Fichier_Lié
+   └─ Une ligne = un lien
+
+📝 logs/execution.log
+   └─ Journal d'exécution avec timestamps
+   └─ Toutes les actions et erreurs enregistrées
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 🎯 CE QUE FAIT LE SCRIPT                                                      │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+1. SCAN (10-20 sec)
+   • Cherche tous les dossiers avec "20XXXXXXX" dans le nom
+   • Identifie les affaires valides
+
+2. DÉTECTION (20-40 sec)
+   • Cherche tous les fichiers .lnk (raccourcis Windows)
+   • Extrait la cible de chaque raccourci
+   • Identifie ceux pointant vers d'autres affaires
+
+3. STRUCTURATION (<1 sec)
+   • Crée une base de données 3D des liens
+   • Groupe par paires (source → cible)
+
+4. EXPORT (<1 sec)
+   • Génère RecapLink.csv (matrice)
+   • Génère ListeLink.csv (détail)
+   • Génère execution.log (journal)
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 🎓 GUIDE RAPIDE DE LECTURE                                                    │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+Situation                          Fichier à lire           Temps
+────────────────────────────────────────────────────────────────────
+Je suis nouveau                    COMMENCER_ICI.txt        3 min
+Je veux un tuto complet            README.md + SETUP.md      10 min
+Je veux installer localement       SETUP.md                 10 min
+Je suis développeur                FONCTIONS.md              20 min
+Je veux configurer l'automatisation PARAMETRES.md            15 min
+Je veux comprendre les données     STRUCTURE.md + EXEMPLE   20 min
+J'ai un problème                   SETUP.md (Dépannage)     5-10 min
+Je veux savoir le statut           PROJECT-STATUS.txt       10 min
+Je suis très pressé                RESUME-RAPIDE.txt        2 min
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ ✅ ÉTAPES AVANT DE LANCER                                                     │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+□ D:\W\Iveco\serveur existe et est accessible
+□ Des affaires contiennent "20XXXXXXX" dans le nom
+□ Affaires contiennent des fichiers .lnk
+□ PowerShell 5.0+ disponible (Windows 10/11 standard)
+□ Accès en écriture à d:\W\Iveco\LinkMarches
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 🚀 TROIS FAÇONS DE LANCER                                                     │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+Façon 1 : Lancer simple (RECOMMANDÉ)
+  Ouvrir PowerShell
+  cd "d:\W\Iveco\LinkMarches"
+  .\RUN.ps1
+
+Façon 2 : Avec chemin personnalisé
+  .\Collect-Links.ps1 -RootPath "D:\autre\chemin"
+
+Façon 3 : Mode silencieux
+  .\Collect-Links.ps1 -Verbose $false
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 🛠️  SI ERREUR...                                                              │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+Erreur : "Le script ne peut pas s'exécuter"
+Fixe : Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+
+Erreur : "Aucune affaire trouvée"
+Fixe : Vérifier que dossiers contiennent "20XXXXXXX"
+
+Erreur : "Accès refusé"
+Fixe : Relancer PowerShell en tant qu'administrateur
+
+Besoin d'aide détaillée ? Voir SETUP.md section "Dépannage"
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 🎁 CE QU'INCLUT LE PROJET                                                     │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+✓ Script PowerShell complet et documenté
+✓ 9 fonctions bien structurées
+✓ Gestion d'erreurs robuste
+✓ Logging détaillé
+✓ Tests de validation inclus
+✓ 9 fichiers de documentation
+✓ Exemples d'exécution
+✓ Guide de dépannage
+
+MANQUE :
+○ Étape 2 (VBA Excel) - À venir
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 💡 ASTUCES UTILES                                                             │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+Relancer sans attendre :
+  .\RUN.ps1
+
+Voir les derniers logs :
+  Get-Content logs\execution.log -Tail 20
+
+Ouvrir le dossier output :
+  explorer output
+
+Éditer la configuration :
+  notepad config.ps1
+
+Tester la validation :
+  .\TEST-Validation.ps1
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 📋 FLUX D'EXÉCUTION EN 6 ÉTAPES                                               │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+1. Initialisation
+   └─ Crée dossiers output/ et logs/
+
+2. Récupération des affaires
+   └─ Trouve tous les dossiers "20XXXXXXX"
+
+3. Scan des liens
+   └─ Pour chaque affaire, trouve tous les .lnk
+
+4. Construction base 3D
+   └─ Regroupe par paires (source → cible)
+
+5. Export RecapLink.csv
+   └─ Matrice N×N des relations
+
+6. Export ListeLink.csv
+   └─ Détail complet de chaque lien
+
+
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ 🎯 PROCHAINES ÉTAPES                                                          │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+1. Lancer le script (5 min)
+   .\RUN.ps1
+
+2. Analyser les résultats (10+ min)
+   • Ouvrir RecapLink.csv dans Excel
+   • Examiner les affaires connectées
+   • Identifier les "hubs"
+
+3. Préparer étape 2 (VBA Excel) (À planifier)
+   • Formater automatiquement
+   • Créer visualisations
+   • Analyser dépendances
+
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                    ✨ PRÊT À COMMENCER ? ✨
+
+           1. Lisez : COMMENCER_ICI.txt (3 minutes)
+           2. Lancez : .\RUN.ps1
+           3. Analysez : output\RecapLink.csv
+
+═══════════════════════════════════════════════════════════════════════════════
+
+LinkMarches v1.0.0 | Créé 27 février 2026 | Status : ✅ Opérationnel

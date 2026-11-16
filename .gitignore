@@ -3,55 +3,32 @@
 *.psc1
 *.pssc
 
-# Fichiers temporaires
+# Temporaires
 Temp/
 temp/
 tmp/
 Tmp/
-
-# Fichiers de sortie d'extraction
-RefServeur.xml
-RefServeur.clixml
-RefServeur.zip
-References_Extraites.xml
-*.xml
-
-# Logs
-Logs/
-logs/
-*.log
-
-# IDE / Editeurs
-.vscode/
-.idea/
+Thumbs.db
+.DS_Store
 *.swp
 *.swo
 *~
 
-# Windows
-Thumbs.db
-.DS_Store
+# Editeurs
+.vscode/
+.idea/
 
-# Node/NPM (si utilisé)
-node_modules/
-package-lock.json
-
-# Python (si utilisé)
-__pycache__/
-*.py[cod]
-*$py.class
-
-# Dossiers locaux de test/développement
-local/
-dev/
-test_data/
-
-# Fichiers sensibles
+# Secrets
 config.local.ps1
 secrets.ps1
 *.credential
+MyAutoHK/Module-IdentPass.ahk
 
-# Données de test volumineuses
-large_files/
-*.zip
-*.rar
+# Journaux et sorties generees
+*.log
+logs/
+Logs/
+**/output/
+_DATA/*.zip
+_DATA/EXPORTS/
+_DATA/Traction*.csv

@@ -1,0 +1,308 @@
+╔═══════════════════════════════════════════════════════════════════════════════╗
+║                                                                               ║
+║                         🎯 BIENVENUE DANS LINKMARCHES 🎯                      ║
+║                                                                               ║
+║              Cartographie automatique des liens entre affaires Iveco          ║
+║                                                                               ║
+╚═══════════════════════════════════════════════════════════════════════════════╝
+
+
+⏱️  LANCEMENT EN 30 SECONDES
+═══════════════════════════════════════════════════════════════════════════════
+
+Étape 1 : Ouvrir PowerShell
+  • Windows + R → tape "powershell" → Entrée
+  • Ou : Clic droit sur Bureau → "Terminal Windows" (si disponible)
+
+Étape 2 : Aller au dossier du projet
+  • Copier-coller ceci dans PowerShell :
+    cd "d:\W\Iveco\LinkMarches"
+
+Étape 3 : Lancer le script
+  • Taper :
+    .\RUN.ps1
+  
+  • Ou si erreur, essayer :
+    powershell -ExecutionPolicy Bypass -File "d:\W\Iveco\LinkMarches\RUN.ps1"
+
+Étape 4 : Attendre
+  • Le script prend 30-60 secondes selon le nombre d'affaires
+  • Regarder les logs s'afficher en temps réel
+
+Étape 5 : Consulter les résultats
+  • output\RecapLink.csv     → Matrice des relations
+  • output\ListeLink.csv     → Détail des liens
+  • logs\execution.log       → Journal complet
+
+
+🎓 QUEL DOCUMENT LIRE ?
+═══════════════════════════════════════════════════════════════════════════════
+
+Vous êtes... 👤          Lisez...                Temps
+────────────────────────────────────────────────────────────────────
+Un utilisateur final      README.md + SETUP.md            10 min
+Administrateur système    SETUP.md + PARAMETRES.md        15 min
+Développeur               FONCTIONS.md + STRUCTURE.md     30 min
+Curieux                   INDEX.md (carte générale)        5 min
+Pressé                    RESUME-RAPIDE.txt               2 min
+
+
+📋 VÉRIFICATIONs AVANT DE LANCER
+═══════════════════════════════════════════════════════════════════════════════
+
+✓ D:\W\Iveco\serveur existe ?
+  → Aller à : D:\ → W → Iveco → serveur
+  → Doit contenir des dossiers de type "Affaire_20240001", "Projet_20240002", etc.
+
+✓ Les affaires contiennent "20XXXXXXX" ?
+  → Les noms de dossiers d'affaires doivent contenir 9 chiffres commençant par 20
+  → Exemples : Affaire_20240001, 20240002, Projet_20240003_v2
+
+✓ Les affaires contiennent des raccourcis (.lnk) ?
+  → Dans chaque affaire, doit y avoir au minimum quelques fichiers .lnk
+  → Les raccourcis doivent pointer vers d'autres affaires
+
+Tous les ✓ ? Vous êtes prêt ! Lancez : .\RUN.ps1
+
+
+🎬 PREMIER LANCEMENT - ÉTAPES DÉTAILLÉES
+═══════════════════════════════════════════════════════════════════════════════
+
+1️⃣  Ouvrir PowerShell
+    Clic Windows + R → "powershell" → Entrée
+    
+    [Vous devez voir une fenêtre noire avec texte blanc]
+
+2️⃣  Naviguer au dossier du projet
+    Copier et coller ceci :
+    
+    cd "d:\W\Iveco\LinkMarches"
+    
+    [Vous devez voir : PS d:\W\Iveco\LinkMarches>]
+
+3️⃣  Vérifier que les fichiers sont là
+    Taper :
+    
+    ls
+    
+    [Vous devez voir les fichiers .ps1 et .md]
+
+4️⃣  Lancer le script
+    Taper :
+    
+    .\RUN.ps1
+    
+    [L'écran doit se remplir de logs en temps réel]
+
+5️⃣  Attendre la fin
+    [Vous devez voir : "✓ Exécution terminée" après 30-60 sec]
+
+6️⃣  Vérifier les résultats
+    Taper :
+    
+    ls output
+    
+    [Vous devez voir : RecapLink.csv et ListeLink.csv]
+
+7️⃣  Ouvrir les résultats
+    Double-clic sur :
+    
+    d:\W\Iveco\LinkMarches\output\RecapLink.csv
+    
+    [Excel ou Calc doit ouvrir le fichier]
+
+
+❌ PROBLÈMES COURANTS
+═══════════════════════════════════════════════════════════════════════════════
+
+Problème : "Le script ne peut pas s'exécuter"
+Solution : Exécuter ceci une seule fois en administrateur :
+  Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+  (puis relancer .\RUN.ps1)
+
+Problème : "Aucune affaire trouvée"
+Solution : 
+  • Vérifier que D:\W\Iveco\serveur existe
+  • Vérifier que les dossiers contiennent "20XXXXXXX" (9 chiffres)
+  • Consulter logs/execution.log
+
+Problème : "Accès refusé"
+Solution :
+  • Vérifier les permissions sur D:\W\Iveco\serveur
+  • Relancer PowerShell en administrateur
+
+Problème : "Le fichier CSV est vide"
+Solution :
+  • Vérifier que des affaires contiennent des .lnk
+  • Vérifier que les .lnk pointent vers d'autres affaires
+  • Consulter logs/execution.log pour les erreurs détaillées
+
+Besoin d'aide ? Consulter SETUP.md section "Dépannage"
+
+
+📖 STRUCTURE DU PROJET
+═══════════════════════════════════════════════════════════════════════════════
+
+d:\W\Iveco\LinkMarches/
+├── COMMENCER_ICI.txt (ce fichier)
+│
+├── 📚 DOCUMENTATION
+│   ├── README.md ..................... Vue d'ensemble générale
+│   ├── INDEX.md ...................... Carte complète du projet
+│   ├── SETUP.md ...................... Guide d'installation
+│   ├── RESUME-RAPIDE.txt ............. Résumé visuel
+│   ├── EXEMPLE-EXECUTION.md .......... Ce qu'il se passe
+│   ├── STRUCTURE.md .................. Format des données
+│   ├── FONCTIONS.md .................. Détail technique
+│   ├── PARAMETRES.md ................. Configuration avancée
+│   └── COMMENCER_ICI.txt ............. Ce fichier
+│
+├── 💻 SCRIPTS
+│   ├── RUN.ps1 ....................... Lanceur (UTILISER CELUI-CI)
+│   ├── Collect-Links.ps1 ............. Script principal
+│   ├── config.ps1 .................... Configuration (futures versions)
+│   └── TEST-Validation.ps1 ........... Tests de validation
+│
+└── 📊 DONNÉES (créées après première exécution)
+    ├── output/
+    │   ├── RecapLink.csv ............. Matrice des relations
+    │   └── ListeLink.csv ............. Détail des liens
+    └── logs/
+        └── execution.log ............. Journal d'exécution
+
+
+🔄 FLUX D'EXÉCUTION EN 5 ÉTAPES
+═══════════════════════════════════════════════════════════════════════════════
+
+1. SCAN AFFAIRES
+   └─ Cherche tous les dossiers avec "20XXXXXXX"
+   └─ Résultat : Liste de 10-50 affaires
+
+2. SCAN LIENS
+   └─ Pour chaque affaire, cherche tous les .lnk
+   └─ Pour chaque .lnk, extrait la cible
+   └─ Résultat : 0-10 liens par affaire en moyenne
+
+3. DETECTION INTER-AFFAIRES
+   └─ Vérifie si la cible est une autre affaire
+   └─ Groupe par paires (source → cible)
+   └─ Résultat : Base de données 3D
+
+4. GENERATION RECAP
+   └─ Crée matrice X × X (affaires × affaires)
+   └─ Compte les liens à chaque intersection
+   └─ Résultat : RecapLink.csv (5-20 KB)
+
+5. GENERATION DETAIL
+   └─ Crée une ligne par lien trouvé
+   └─ Inclut paths complets et références
+   └─ Résultat : ListeLink.csv (10-100 KB)
+
+
+📊 CE QUE VOUS OBTIENDREZ
+═══════════════════════════════════════════════════════════════════════════════
+
+RecapLink.csv - Matrice de synthèse
+  Exemple :
+    ;Affaire_20240001;Affaire_20240002
+    Affaire_20240001;0;3
+    Affaire_20240002;1;0
+    
+  Signifie :
+    • Affaire_20240001 contient 3 liens vers Affaire_20240002
+    • Affaire_20240002 contient 1 lien vers Affaire_20240001
+
+ListeLink.csv - Détail complet
+  Exemple :
+    0;1;Affaire_20240001;Affaire_20240002;D:\...\lien.lnk;D:\...\target
+    
+  Signifie :
+    • Coordonnées : ligne 0, colonne 1
+    • Source : Affaire_20240001
+    • Cible : Affaire_20240002
+    • Le raccourci est à : D:\...\lien.lnk
+    • Il pointe vers : D:\...\target
+
+
+⚡ ASTUCES UTILES
+═══════════════════════════════════════════════════════════════════════════════
+
+💡 Relancer le script
+   .\RUN.ps1
+   (Les fichiers précédents seront écrasés)
+
+💡 Voir les logs en temps réel
+   Get-Content logs/execution.log -Tail 20 -Wait
+
+💡 Ouvrir le dossier output dans l'explorateur
+   explorer output
+
+💡 Modifier les paramètres
+   .\Collect-Links.ps1 -RootPath "D:\autre\chemin"
+   (Voir PARAMETRES.md pour tous les options)
+
+💡 Tester sans lancer le script complet
+   .\TEST-Validation.ps1
+
+
+🎓 PROCHAINES ÉTAPES APRÈS EXÉCUTION
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Ouvrir output/RecapLink.csv dans Excel
+   → Analyser les affaires fortement connectées
+   → Identifier les "hubs" (beaucoup de liens sortants)
+   → Repérer les chaînes critiques
+
+2. Ouvrir output/ListeLink.csv dans Excel
+   → Vérifier les chemins de lien
+   → Valider les cibles
+   → Chercher les raccourcis cassés
+
+3. Consulter logs/execution.log
+   → Vérifier qu'aucune erreur n'est survenue
+   → Compter le nombre total de liens trouvés
+   → Voir la durée d'exécution
+
+4. Préparer pour l'étape VBA
+   → Les CSV sont prêts pour import Excel
+   → Prochaine étape : mise en forme et graphiques
+
+
+❓ QUESTIONS FRÉQUENTES
+═══════════════════════════════════════════════════════════════════════════════
+
+Q: Combien de temps ça prend ?
+R: 30-60 secondes selon le nombre d'affaires (10-100 généralement)
+
+Q: Ça efface des fichiers ?
+R: Non, ça lit seulement. Seule écriture : les CSV générés
+
+Q: Les raccourcis cassés posent problème ?
+R: Non, ils sont loggés en warning mais n'arrêtent pas le script
+
+Q: Peut-on relancer plusieurs fois ?
+R: Oui, sans problème. Les résultats remplacent les précédents
+
+Q: Et si on veut un chemin différent ?
+R: Voir PARAMETRES.md ou lancer : .\Collect-Links.ps1 -RootPath "..."
+
+Q: Peut-on programmer une exécution automatique ?
+R: Oui, voir PARAMETRES.md section "Tâche planifiée"
+
+
+🚀 PRÊT ?
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Ouvrez PowerShell
+2. Tapez : cd "d:\W\Iveco\LinkMarches"
+3. Lancez : .\RUN.ps1
+4. Attendez ~40 secondes
+5. Consultez les résultats dans le dossier "output"
+
+C'est aussi simple que ça ! 🎉
+
+
+═══════════════════════════════════════════════════════════════════════════════
+LinkMarches v1.0 | Cartographie des dépendances entre affaires Iveco
+Créé : 27 février 2026 | Statut : ✅ Prêt pour exécution
+═══════════════════════════════════════════════════════════════════════════════
