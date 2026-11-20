@@ -4,8 +4,52 @@ param([switch]$SelfTest)
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$script:DefaultUrl1 = 'https://ivecogroup.sharepoint.com/:x:/r/sites/INDICATEURSPilotages/Documents%20partages/R%C3%A9dacteurs%20technique/SAISIE_Pilotages.xlsm?d=w351a5f15787141c98b6527364b6859fb&csf=1&web=1&e=kYRf8J'
-$script:DefaultUrl2 = 'https://ivecogroup.sharepoint.com/:x:/r/sites/TableaudeliaisonEPMBEHS2/Shared%20Documents/EPM_BE/Tableau%20de%20liaison%20EPM%20%26%20BE%20HS.xlsm?d=w044e446d8a13404c8c4724bd01af861c&csf=1&web=1&e=4W2kHU'
+function Read-TestConfigText {
+    param([string]$LiteralPath)
+    $bytes = [System.IO.File]::ReadAllBytes($LiteralPath)
+    if ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) {
+        return [System.Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3)
+    }
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 255 -and $bytes[1] -eq 254) {
+        return [System.Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2)
+    }
+    $utf8Strict = New-Object System.Text.UTF8Encoding $false, $true
+    try {
+        return $utf8Strict.GetString($bytes)
+    }
+    catch {
+        return [System.Text.Encoding]::GetEncoding(1252).GetString($bytes)
+    }
+}
+
+function Import-TestConfigHashtable {
+    param([string]$LiteralPath)
+    if (-not (Test-Path -LiteralPath $LiteralPath -PathType Leaf)) {
+        return $null
+    }
+    $resolved = [System.IO.Path]::GetFullPath($LiteralPath)
+    $configDir = [System.IO.Path]::GetDirectoryName($resolved)
+    $text = Read-TestConfigText -LiteralPath $resolved
+    $dirLiteral = $configDir.Replace("'", "''")
+    $text = $text.Replace('$PSScriptRoot', "'$dirLiteral'")
+    $result = & ([scriptblock]::Create($text))
+    if ($result -is [hashtable]) {
+        return $result
+    }
+    return $null
+}
+
+$script:NonoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$script:PilotageConfig = Import-TestConfigHashtable -LiteralPath (Join-Path $script:NonoRoot '_CONFIG\commandes.ps1')
+$script:LiaisonConfig = Import-TestConfigHashtable -LiteralPath (Join-Path $script:NonoRoot '_CONFIG\plani_prod.ps1')
+$script:DefaultUrl1 = 'https://ivecogroup.sharepoint.com/sites/INDICATEURSPilotages/Documents partages/Rédacteurs technique/SAISIE_Pilotages.xlsm'
+$script:DefaultUrl2 = 'https://ivecogroup.sharepoint.com/sites/TableaudeliaisonEPMBEHS2/Shared Documents/EPM_BE/Tableau de liaison EPM & BE HS.xlsm'
+if ($null -ne $script:PilotageConfig -and $script:PilotageConfig.ContainsKey('PilotagePath') -and -not [string]::IsNullOrWhiteSpace([string]$script:PilotageConfig.PilotagePath)) {
+    $script:DefaultUrl1 = ([string]$script:PilotageConfig.PilotagePath).Trim()
+}
+if ($null -ne $script:LiaisonConfig -and $script:LiaisonConfig.ContainsKey('LiaisonPath') -and -not [string]::IsNullOrWhiteSpace([string]$script:LiaisonConfig.LiaisonPath)) {
+    $script:DefaultUrl2 = ([string]$script:LiaisonConfig.LiaisonPath).Trim()
+}
 $script:ExcelFunctionNames = @(
     'ConvertTo-DirectSharePointUrl',
     'Get-WorkbookCandidates',
@@ -639,9 +683,12 @@ function Invoke-SelfTest {
     if ($sample.Suiveur -ne 'Dupont' -or $sample.RaBe -ne 'Alice' -or $sample.Assistant -ne 'Paul') { throw 'Suiveur inattendu.' }
     if (@($sample.Items).Count -ne 2) { throw 'Nombre de demandes inattendu.' }
     if ($sample.Items[0].Probleme -ne 'Fuite' -or $sample.Items[1].Solution -ne 'Reglage') { throw 'Demandes inattendues.' }
-    $direct = ConvertTo-DirectSharePointUrl $script:DefaultUrl1
+    if ($script:DefaultUrl1 -notlike '*SAISIE_Pilotages.xlsm') { throw "PilotagePath inattendu : $($script:DefaultUrl1)" }
+    if ($script:DefaultUrl2 -notlike '*Tableau de liaison EPM & BE HS.xlsm') { throw "LiaisonPath inattendu : $($script:DefaultUrl2)" }
+    $sharing = 'https://ivecogroup.sharepoint.com/:x:/r/sites/INDICATEURSPilotages/Documents%20partages/R%C3%A9dacteurs%20technique/SAISIE_Pilotages.xlsm?d=w351a5f15787141c98b6527364b6859fb&csf=1&web=1&e=kYRf8J'
+    $direct = ConvertTo-DirectSharePointUrl $sharing
     if ($direct -notlike '*/SAISIE_Pilotages.xlsm') { throw "Adresse directe inattendue : $direct" }
-    $folder = Get-WorkbookFolderUrl $script:DefaultUrl1
+    $folder = Get-WorkbookFolderUrl $sharing
     if ($folder -notlike '*/Rédacteurs technique') { throw "Dossier inattendu : $folder" }
     $probeDir = Join-Path $env:TEMP ('xlsm-probe-' + [guid]::NewGuid().ToString('n'))
     New-Item -ItemType Directory -Path $probeDir | Out-Null

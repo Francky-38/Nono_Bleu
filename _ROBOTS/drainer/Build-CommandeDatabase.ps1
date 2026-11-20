@@ -26,11 +26,11 @@ if (-not (Test-Path -LiteralPath $suiviLib)) {
 
 # Configuration Drainer (Nono_bleu\_CONFIG\commandes.ps1)
 $configCommandes = Join-Path $projectsRoot '_CONFIG\commandes.ps1'
-if (-not (Test-Path -LiteralPath $configCommandes)) {
+$configTable = Import-CommandeConfigFile -LiteralPath $configCommandes
+if ($null -eq $configTable) {
     throw "Configuration commandes introuvable : $configCommandes"
 }
-. $configCommandes | Out-Null
-$script:CommandeDefaults = Merge-CommandeDefaults -BuiltIn (Get-CommandeBuiltInDefaults) -Overlay ([pscustomobject]$Config)
+$script:CommandeDefaults = Merge-CommandeDefaults -BuiltIn (Get-CommandeBuiltInDefaults) -Overlay ([pscustomobject]$configTable)
 
 if ([string]::IsNullOrWhiteSpace($RootFolder)) {
     $RootFolder = $script:CommandeDefaults.RootFolder

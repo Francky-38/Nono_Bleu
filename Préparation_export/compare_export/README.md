@@ -65,7 +65,7 @@ L’interface compare **un fichier V1** et **un fichier V2**. Pour concaténer d
 
 Deux lignes sont considérées identiques si les colonnes **1, 2, 3, 4, 5, 7, 9, 11 et 12** sont égales. Les valeurs **numériques** (CSV archive ou Excel) sont comparées comme des nombres : `4`, `4,0`, `4.0` et `04` sont la même clé. Le texte non numérique reste comparé tel quel.
 
-En mode archive, l’unicité `+1` / `-1` utilise les colonnes Excel **1, 2, 3, 4, 5, 7, 9, 10 et 12** (CSV 5, 6, 13, 14, 7, 10, 11, 12, 8). La paire **13/16** est recopiée sur les `-1` (CSV 16 → résultat col. 13) mais n’entre pas dans la clé.
+En mode archive, l’unicité `+1` / `-1` utilise les colonnes Excel **1, 2, 3, 4, 5, 7, 9 et 12** (CSV 5, 6, 13, 14, 7, 10, 11 et 8). L’Opé codifiée (**10/12**) et la paire **13/16** sont recopiées sur les `-1` mais n’entrent pas dans la clé.
 
 ## Tri final
 

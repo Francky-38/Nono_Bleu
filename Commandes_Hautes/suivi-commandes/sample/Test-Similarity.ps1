@@ -236,4 +236,51 @@ if ($emptySmallerVan -notlike '*VAN plus petit*') {
     throw 'Empty smaller-VAN report should mention the VAN filter'
 }
 
+$traiteOui = [PSCustomObject]@{
+    NumeroCommande = '202603100SA'
+    PartNbr        = 'RBG2L004000310'
+    AffaireDossier = 'TEST TRAITE OUI'
+    Modele         = 'MODELE TRAITE'
+    VANs           = @()
+    Commentaires   = @()
+    CTs            = @()
+    OPTs           = @()
+    Composants     = @()
+}
+Add-Member -InputObject $traiteOui -NotePropertyName ('Trait' + [char]233) -NotePropertyValue 'OUI' -Force
+$traiteNon = [PSCustomObject]@{
+    NumeroCommande = '202603200SA'
+    PartNbr        = 'RBG2L004000320'
+    AffaireDossier = 'TEST TRAITE NON'
+    Modele         = 'MODELE TRAITE'
+    VANs           = @()
+    Commentaires   = @()
+    CTs            = @()
+    OPTs           = @()
+    Composants     = @()
+}
+Add-Member -InputObject $traiteNon -NotePropertyName ('Trait' + [char]233) -NotePropertyValue 'NON' -Force
+$traiteSource = [PSCustomObject]@{
+    NumeroCommande = '202603000SA'
+    PartNbr        = 'RBG2L004000300'
+    AffaireDossier = 'TEST TRAITE REF'
+    Modele         = 'MODELE TRAITE'
+    VANs           = @()
+    Commentaires   = @()
+    CTs            = @()
+    OPTs           = @()
+    Composants     = @()
+}
+$traiteDatabase = [PSCustomObject]@{
+    Commandes = @($traiteSource, $traiteOui, $traiteNon)
+}
+$traiteOnly = @(Find-CommandesBySimilarity -Database $traiteDatabase -Commande $traiteSource -MaxResults 5 -TraiteMethodes)
+if ($traiteOnly.Count -ne 1 -or $traiteOnly[0].Commande.NumeroCommande -ne '202603100SA') {
+    throw 'Traite Methodes filter should keep only commandes with Traite = OUI'
+}
+$traiteText = Format-CommandeSimilarityResultText -Commande $traiteSource -Results $traiteOnly -TraiteMethodes
+if ($traiteText -notlike '*OUI*') {
+    throw 'Similarity report should mention the Traite Methodes filter'
+}
+
 Write-Host 'Similarity tests OK'

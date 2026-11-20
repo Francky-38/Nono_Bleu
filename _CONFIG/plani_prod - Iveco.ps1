@@ -5,10 +5,12 @@
 # TractionDir : dossier des classeurs dont le nom finit par EG0, EL0 ou NG0.
 # Chaque classeur alimente _DATA\Traction EG0.csv, Traction EL0.csv ou Traction NG0.csv.
 # Dossier poste Iveco a remplacer si les classeurs ne sont pas ceux de test.
+# LiaisonPath : classeur des points Q & A. Colonne B = commande, I = probleme, R = solution.
 
 $Config = @{
     OutputPath = 'X:\PUBLIC\PUBLIC\FGI\Plani_prod.html'
     TractionDir = 'X:\PUBLIC\FAB\MEC_ANNY'
+    LiaisonPath = 'https://ivecogroup.sharepoint.com/sites/TableaudeliaisonEPMBEHS2/Shared Documents/EPM_BE/Tableau de liaison EPM & BE HS.xlsm'
 }
 
 $Config

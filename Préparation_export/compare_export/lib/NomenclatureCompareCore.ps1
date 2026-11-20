@@ -32,7 +32,7 @@ function Get-CompareDefaultArchiveKeyMap {
         @{ Xlsx = 5;  Csv = 7 }
         @{ Xlsx = 7;  Csv = 10 }
         @{ Xlsx = 9;  Csv = 11 }
-        @{ Xlsx = 10; Csv = 12 }
+        @{ Xlsx = 10; Csv = 12; Match = $false }
         @{ Xlsx = 12; Csv = 8 }
         @{ Xlsx = 13; Csv = 16; Match = $false }
     )

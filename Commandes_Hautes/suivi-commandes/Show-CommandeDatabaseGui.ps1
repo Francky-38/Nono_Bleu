@@ -24,8 +24,8 @@ $form.Text = 'suivi-commandes'
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'Sizable'
 $form.MaximizeBox = $true
-$form.MinimumSize = New-Object System.Drawing.Size(780, 700)
-$form.ClientSize = New-Object System.Drawing.Size(780, 880)
+$form.MinimumSize = New-Object System.Drawing.Size(980, 700)
+$form.ClientSize = New-Object System.Drawing.Size(980, 880)
 $form.UseWaitCursor = $true
 $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
 
@@ -783,6 +783,13 @@ function New-CommandeSimilarityTabPage {
     $smallerVanBox.Checked = [bool]$script:CommandeDefaults.SimilaritySmallerVan
     [void]$inputPanel.Controls.Add($smallerVanBox)
 
+    $traiteMethodesBox = New-Object System.Windows.Forms.CheckBox
+    $traiteMethodesBox.Text = 'Traité Méthodes'
+    $traiteMethodesBox.AutoSize = $true
+    $traiteMethodesBox.Location = New-Object System.Drawing.Point(640, 12)
+    $traiteMethodesBox.Checked = [bool]$script:CommandeDefaults.SimilarityTraiteMethodes
+    [void]$inputPanel.Controls.Add($traiteMethodesBox)
+
     $modeLabel = New-Object System.Windows.Forms.Label
     $modeLabel.Text = 'Facteur :'
     $modeLabel.AutoSize = $true
@@ -804,9 +811,9 @@ function New-CommandeSimilarityTabPage {
     [void]$inputPanel.Controls.Add($flfRadio)
 
     $hintLabel = New-Object System.Windows.Forms.Label
-    $hintLabel.Text = 'OPT-CT : facteur et rapport = commentaires + CT + OPT. FLF : facteur et rapport = FLF en plus/moins + quantit' + [char]233 + 's. M' + [char]234 + 'me mod' + [char]232 + 'le : limiter au m' + [char]234 + 'me mod' + [char]232 + 'le. N' + [char]176 + ' VAN plus petit : uniquement si le premier VAN est inf' + [char]233 + 'rieur ' + [char]224 + ' celui de la commande saisie.'
+    $hintLabel.Text = 'OPT-CT : facteur et rapport = commentaires + CT + OPT. FLF : facteur et rapport = FLF en plus/moins + quantit' + [char]233 + 's. M' + [char]234 + 'me mod' + [char]232 + 'le : limiter au m' + [char]234 + 'me mod' + [char]232 + 'le. N' + [char]176 + ' VAN plus petit : uniquement si le premier VAN est inf' + [char]233 + 'rieur ' + [char]224 + ' celui de la commande saisie. Trait' + [char]233 + ' M' + [char]233 + 'thodes : uniquement les commandes avec Trait' + [char]233 + ' = OUI.'
     $hintLabel.AutoSize = $false
-    $hintLabel.Width = 740
+    $hintLabel.Width = 940
     $hintLabel.Height = 48
     $hintLabel.Location = New-Object System.Drawing.Point(4, 68)
     $hintLabel.ForeColor = [System.Drawing.Color]::DimGray
@@ -825,6 +832,7 @@ function New-CommandeSimilarityTabPage {
         SearchButton  = $searchButton
         SameModeleBox = $sameModeleBox
         SmallerVanBox = $smallerVanBox
+        TraiteMethodesBox = $traiteMethodesBox
         OptCtRadio    = $optCtRadio
         FlfRadio      = $flfRadio
         ResultHeader  = $resultView.Header
@@ -1201,6 +1209,7 @@ function Set-GuiBusyState {
     $similarityTab.SearchButton.Enabled = -not $IsBusy
     $similarityTab.SameModeleBox.Enabled = -not $IsBusy
     $similarityTab.SmallerVanBox.Enabled = -not $IsBusy
+    $similarityTab.TraiteMethodesBox.Enabled = -not $IsBusy
     $composantSearchTab.FlfBox.Enabled = -not $IsBusy
     $composantSearchTab.FtBox.Enabled = -not $IsBusy
     $composantSearchTab.SearchButton.Enabled = -not $IsBusy
@@ -1320,6 +1329,7 @@ function Invoke-GuiSimilaritySearch {
     $maxResults = [int]$similarityTab.CountBox.Value
     $sameModele = [bool]$similarityTab.SameModeleBox.Checked
     $smallerVan = [bool]$similarityTab.SmallerVanBox.Checked
+    $traiteMethodes = [bool]$similarityTab.TraiteMethodesBox.Checked
     $similarityMode = if ($similarityTab.FlfRadio.Checked) { 'FLF' } else { 'OPT-CT' }
     if ($sameModele -and [string]::IsNullOrWhiteSpace((Get-CommandeTextProperty -Commande $commande -Name 'Modele'))) {
         [System.Windows.Forms.MessageBox]::Show("La commande $($commande.NumeroCommande) n'a pas de modèle. Décochez « Même modèle » ou régénérez la base.", 'Information', 'OK', 'Information') | Out-Null
@@ -1332,16 +1342,17 @@ function Invoke-GuiSimilaritySearch {
 
     try {
         Set-GuiBusyState -IsBusy $true
-        $results = @(Find-CommandesBySimilarity -Database $script:CurrentDatabase -Commande $commande -MaxResults $maxResults -SameModele:$sameModele -SmallerVan:$smallerVan -Mode $similarityMode)
+        $results = @(Find-CommandesBySimilarity -Database $script:CurrentDatabase -Commande $commande -MaxResults $maxResults -SameModele:$sameModele -SmallerVan:$smallerVan -TraiteMethodes:$traiteMethodes -Mode $similarityMode)
         $results = @($results | Where-Object { -not (Test-CommandeSameNumero -Left $commande -Right $_.Commande) })
         $best = if ($results.Count -gt 0) { $results[0] } else { $null }
         $scopeParts = New-Object System.Collections.Generic.List[string]
         if ($sameModele) { [void]$scopeParts.Add('même modèle') }
         if ($smallerVan) { [void]$scopeParts.Add('VAN plus petit') }
+        if ($traiteMethodes) { [void]$scopeParts.Add('traité méthodes') }
         $scope = if ($scopeParts.Count -gt 0) { ', ' + ($scopeParts -join ', ') } else { '' }
         $header = "Similitudes pour $($commande.NumeroCommande) ($($results.Count) résultat$(if ($results.Count -gt 1) { 's' } else { '' })$scope, $similarityMode)"
         $similarityTab.ResultHeader.Text = $header
-        Set-CommandeCompareResultText -ResultBox $similarityTab.ResultBox -Text (Format-CommandeSimilarityResultText -Commande $commande -Results $results -SameModele:$sameModele -SmallerVan:$smallerVan -Mode $similarityMode)
+        Set-CommandeCompareResultText -ResultBox $similarityTab.ResultBox -Text (Format-CommandeSimilarityResultText -Commande $commande -Results $results -SameModele:$sameModele -SmallerVan:$smallerVan -TraiteMethodes:$traiteMethodes -Mode $similarityMode)
         $bottomTabControl.SelectedTab = $similarityTab.TabPage
 
         if ($null -ne $best) {
@@ -1351,6 +1362,7 @@ function Invoke-GuiSimilaritySearch {
             $emptyParts = New-Object System.Collections.Generic.List[string]
             if ($sameModele) { [void]$emptyParts.Add('du même modèle') }
             if ($smallerVan) { [void]$emptyParts.Add('avec un N° VAN plus petit') }
+            if ($traiteMethodes) { [void]$emptyParts.Add('avec Traité = OUI') }
             $emptyMessage = if ($emptyParts.Count -gt 0) {
                 "Similitudes $($commande.NumeroCommande) : aucune autre commande $($emptyParts -join ' et ')."
             }

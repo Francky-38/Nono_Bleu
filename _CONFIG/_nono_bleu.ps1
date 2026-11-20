@@ -8,7 +8,8 @@ $Config = @{
     SimilarityCount      = 5
     SearchQuery          = ''
     SimilarityCommande   = ''
-    SimilaritySameModele = $false
+    SimilaritySameModele = $true
+    SimilarityTraiteMethodes = $true
     Flf                  = ''
     Ft                   = ''
 }

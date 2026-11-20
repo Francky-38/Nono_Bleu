@@ -136,12 +136,15 @@ function Write-LogEntry {
         [System.Drawing.Color]$Color = ([System.Drawing.Color]::Black)
     )
 
-    $LogBox.SelectionStart = $LogBox.TextLength
-    $LogBox.SelectionLength = 0
-    $LogBox.SelectionColor = $Color
-    $LogBox.AppendText("$Text`r`n")
-    $LogBox.SelectionColor = $LogBox.ForeColor
-    $LogBox.ScrollToCaret()
+    try {
+        $LogBox.SelectionStart = $LogBox.TextLength
+        $LogBox.SelectionLength = 0
+        $LogBox.SelectionColor = $Color
+        $LogBox.AppendText("$Text`r`n")
+        $LogBox.SelectionColor = $LogBox.ForeColor
+        $LogBox.ScrollToCaret()
+    }
+    catch { }
 }
 
 function ConvertFrom-ConsoleColor {
@@ -202,7 +205,7 @@ function Invoke-WithGuiHostLog {
                 else {
                     Write-LogEntry -LogBox $script:DrainerActiveLogBox -Text $text -Color $color
                 }
-                [System.Windows.Forms.Application]::DoEvents()
+                try { [System.Windows.Forms.Application]::DoEvents() } catch { }
             }
         }
     }
@@ -441,7 +444,7 @@ $browseZipButton.Size = New-Object System.Drawing.Size(90, 27)
 $null = Add-NonoLogoBox -Parent $tabCommandes -Top 228
 
 $infoCommandes = New-Object System.Windows.Forms.Label
-$infoCommandes.Text = 'Ramasse les paires Definition / Fiche et le suiveur de marché, puis ajoute les commandes méthodes absentes depuis le CSV clients (VAN, client, VP).'
+$infoCommandes.Text = 'Ramasse les paires Definition / Fiche, ajoute les commandes méthodes absentes depuis le CSV clients, puis lit le suiveur de marché, le RA BE et l''Assistant BE dans le fichier pilotage.'
 $infoCommandes.AutoSize = $false
 $infoCommandes.Width = 640
 $infoCommandes.Height = 36
@@ -589,8 +592,11 @@ $runCommandesButton.Add_Click({
             'Information') | Out-Null
     }
     catch {
-        Write-LogEntry -LogBox $logCommandes -Text $_.Exception.Message -Color ([System.Drawing.Color]::Red)
-        [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Erreur', 'OK', 'Error') | Out-Null
+        $line = $_.InvocationInfo.ScriptLineNumber
+        $detail = $_.Exception.Message
+        if ($line -gt 0) { $detail = "$detail (ligne $line)" }
+        Write-LogEntry -LogBox $logCommandes -Text $detail -Color ([System.Drawing.Color]::Red)
+        [System.Windows.Forms.MessageBox]::Show($detail, 'Erreur', 'OK', 'Error') | Out-Null
     }
     finally {
         Set-Busy $false

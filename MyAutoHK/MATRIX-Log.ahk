@@ -21,7 +21,7 @@ SC029:: {
 }
 #HotIf
 
-#HotIf WinActive("FICHE DE CONSTIT") || WinActive("SOPT") || WinActive("Gestion des EFC")
+#HotIf WinActive("FICHE DE CONSTIT") || WinActive("SOPT") || WinActive("Gestion des EFC") || WinActive("QUALITE VEHICULE")
 SC029:: {
     ; Lancement du module Module-IdentPass.ahk
     scriptPath := A_ScriptDir "\Module-IdentPass.ahk"

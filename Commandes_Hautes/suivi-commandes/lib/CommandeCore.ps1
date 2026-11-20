@@ -66,8 +66,9 @@ function Get-CommandeBuiltInDefaults {
         SimilarityCount   = 5
         SearchQuery       = ''
         SimilarityCommande = ''
-        SimilaritySameModele = $false
+        SimilaritySameModele = $true
         SimilaritySmallerVan = $true
+        SimilarityTraiteMethodes = $true
         Flf               = ''
         Ft                = ''
         MethodeFolder     = ''
@@ -94,6 +95,7 @@ function Merge-CommandeDefaults {
         SimilarityCommande = [string]$BuiltIn.SimilarityCommande
         SimilaritySameModele = [bool]$BuiltIn.SimilaritySameModele
         SimilaritySmallerVan = [bool]$BuiltIn.SimilaritySmallerVan
+        SimilarityTraiteMethodes = [bool]$BuiltIn.SimilarityTraiteMethodes
         Flf                = [string]$BuiltIn.Flf
         Ft                 = [string]$BuiltIn.Ft
         MethodeFolder      = [string]$BuiltIn.MethodeFolder
@@ -137,6 +139,9 @@ function Merge-CommandeDefaults {
     }
     if ($null -ne $Overlay.PSObject.Properties['SimilaritySmallerVan']) {
         $merged.SimilaritySmallerVan = [bool]$Overlay.SimilaritySmallerVan
+    }
+    if ($null -ne $Overlay.PSObject.Properties['SimilarityTraiteMethodes']) {
+        $merged.SimilarityTraiteMethodes = [bool]$Overlay.SimilarityTraiteMethodes
     }
     if ($null -ne $Overlay.PSObject.Properties['Flf']) {
         $merged.Flf = [string]$Overlay.Flf
@@ -206,6 +211,42 @@ function Remove-CommandeJsonComments {
     return ($cleaned.ToArray() -join [Environment]::NewLine)
 }
 
+function Import-CommandeConfigFile {
+    param([Parameter(Mandatory = $true)][string]$LiteralPath)
+
+    if (-not (Test-Path -LiteralPath $LiteralPath -PathType Leaf)) {
+        return $null
+    }
+
+    $bytes = [System.IO.File]::ReadAllBytes($LiteralPath)
+    $text = ''
+    if ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) {
+        $text = [System.Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3)
+    }
+    elseif ($bytes.Length -ge 2 -and $bytes[0] -eq 255 -and $bytes[1] -eq 254) {
+        $text = [System.Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2)
+    }
+    else {
+        $utf8Strict = New-Object System.Text.UTF8Encoding $false, $true
+        try {
+            $text = $utf8Strict.GetString($bytes)
+        }
+        catch {
+            $text = [System.Text.Encoding]::GetEncoding(1252).GetString($bytes)
+        }
+    }
+
+    $resolved = [System.IO.Path]::GetFullPath($LiteralPath)
+    $configDir = [System.IO.Path]::GetDirectoryName($resolved)
+    $dirLiteral = $configDir.Replace("'", "''")
+    $text = $text.Replace('$PSScriptRoot', "'$dirLiteral'")
+    $result = & ([scriptblock]::Create($text))
+    if ($result -is [hashtable]) {
+        return $result
+    }
+    return $null
+}
+
 function Get-CommandeDefaults {
     $builtIn = Get-CommandeBuiltInDefaults
     $configRoot = Get-ProjectsConfigRootPath
@@ -215,9 +256,9 @@ function Get-CommandeDefaults {
     $merged = $builtIn
 
     try {
-        if (Test-Path -LiteralPath $commandesPath -PathType Leaf) {
-            . $commandesPath | Out-Null
-            $merged = Merge-CommandeDefaults -BuiltIn $merged -Overlay ([pscustomobject]$Config)
+        $config = Import-CommandeConfigFile -LiteralPath $commandesPath
+        if ($null -ne $config) {
+            $merged = Merge-CommandeDefaults -BuiltIn $merged -Overlay ([pscustomobject]$config)
         }
     }
     catch {
@@ -225,9 +266,11 @@ function Get-CommandeDefaults {
     }
 
     try {
-        if ((Test-Path -LiteralPath $uiPath -PathType Leaf) -and ($uiPath -ne $commandesPath)) {
-            . $uiPath | Out-Null
-            $merged = Merge-CommandeDefaults -BuiltIn $merged -Overlay ([pscustomobject]$Config)
+        if ($uiPath -ne $commandesPath) {
+            $config = Import-CommandeConfigFile -LiteralPath $uiPath
+            if ($null -ne $config) {
+                $merged = Merge-CommandeDefaults -BuiltIn $merged -Overlay ([pscustomobject]$config)
+            }
         }
     }
     catch {
@@ -955,6 +998,48 @@ function Resolve-CommandeModele {
     return ''
 }
 
+function Get-CommandeTraiteValue {
+    param([AllowNull()][string]$MethodePath)
+
+    if ([string]::IsNullOrWhiteSpace($MethodePath)) {
+        return 'NON'
+    }
+    $folder = Join-Path $MethodePath.TrimEnd('\') '01-Dossiers ligne EL-EG\LIGNE EG0\008834_0003 0034 Poste 9 + prepa jumbo'
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+        return 'NON'
+    }
+    foreach ($file in @([System.IO.Directory]::GetFiles($folder, '*.pptx'))) {
+        $name = [System.IO.Path]::GetFileName($file)
+        if ([string]::IsNullOrWhiteSpace($name) -or $name.StartsWith('~$')) {
+            continue
+        }
+        return 'OUI'
+    }
+    return 'NON'
+}
+
+function Update-CommandeTraiteFields {
+    param(
+        $Commandes,
+        $Messages
+    )
+
+    $oui = 0
+    $non = 0
+    foreach ($commande in @($Commandes)) {
+        if ($null -eq $commande) { continue }
+        $value = Get-CommandeTraiteValue -MethodePath (Get-CommandeTextProperty -Commande $commande -Name 'PathMethode')
+        if ($null -eq $commande.PSObject.Properties['Traité']) {
+            Add-Member -InputObject $commande -NotePropertyName 'Traité' -NotePropertyValue $value -Force
+        }
+        else {
+            $commande.Traité = $value
+        }
+        if ($value -eq 'OUI') { $oui++ } else { $non++ }
+    }
+    Write-CommandeRamasseLog -Text ("Traité : {0} OUI, {1} NON (Poste 9 + prepa jumbo)." -f $oui, $non) -ForegroundColor DarkCyan -Messages $Messages
+}
+
 function Get-CommandeMethodePathMap {
     param([string]$MethodeFolder)
 
@@ -1041,6 +1126,367 @@ function Read-CommandeZipXml {
     return $doc
 }
 
+function ConvertTo-CommandePilotageKey {
+    param([AllowNull()][string]$Value)
+
+    $text = ([string]$Value).Trim()
+    if ($text -match '^(?<n>\d+)[\.,]0+$') {
+        $text = $Matches['n']
+    }
+    return (ConvertTo-CommandeNumeroWithSa $text)
+}
+
+function Get-CommandePilotageMapFromExcel {
+    param(
+        [string]$PilotagePath,
+        $Warnings,
+        $Messages
+    )
+
+    $map = @{}
+    $rawCount = 0
+    $reader = {
+        param([string]$Url)
+        $ErrorActionPreference = 'Stop'
+        Set-StrictMode -Off
+        function Convert-PilotageCellText {
+            param($Value)
+            if ($null -eq $Value) { return '' }
+            if ($Value -is [double] -or $Value -is [float] -or $Value -is [decimal] -or $Value -is [int] -or $Value -is [long]) {
+                return ([double]$Value).ToString('0', [cultureinfo]::InvariantCulture)
+            }
+            return ([string]$Value).Trim()
+        }
+        function Get-PilotageOpenCandidates {
+            param([string]$Address)
+            $list = New-Object System.Collections.Generic.List[string]
+            $trimmed = ([string]$Address).Trim()
+            if (-not [string]::IsNullOrWhiteSpace($trimmed)) {
+                [void]$list.Add($trimmed)
+            }
+            try { $uri = [Uri]$trimmed } catch { $uri = $null }
+            if ($null -ne $uri -and $uri.AbsolutePath -match '(?i)^/:x:/r/(.+)$') {
+                $direct = $uri.Scheme + '://' + $uri.Host + '/' + [Uri]::UnescapeDataString($Matches[1])
+                if (-not $list.Contains($direct)) {
+                    [void]$list.Add($direct)
+                }
+            }
+            return @($list.ToArray())
+        }
+        function Get-PilotageColumnLetter {
+            param([int]$Column)
+            $value = $Column
+            $letters = ''
+            while ($value -gt 0) {
+                $value--
+                $letters = ([char](65 + ($value % 26))) + $letters
+                $value = [int][Math]::Floor($value / 26)
+            }
+            return $letters
+        }
+        function Read-PilotageCellText {
+            param($Worksheet, [int]$Row, [int]$Column)
+            try {
+                return (Convert-PilotageCellText $Worksheet.Cells.Item($Row, $Column).Value2)
+            }
+            catch {
+                try { return (([string]$Worksheet.Cells.Item($Row, $Column).Text).Trim()) } catch { return '' }
+            }
+        }
+        function Read-PilotageColumnChunk {
+            param($Worksheet, [int]$Column, [int]$StartRow, [int]$EndRow)
+            $list = New-Object System.Collections.Generic.List[string]
+            $count = $EndRow - $StartRow + 1
+            if ($count -lt 1) { return @() }
+            if ($count -eq 1) {
+                return @((Read-PilotageCellText -Worksheet $Worksheet -Row $StartRow -Column $Column))
+            }
+            $data = $null
+            $failed = 0
+            try {
+                $address = '{0}{1}:{0}{2}' -f (Get-PilotageColumnLetter $Column), $StartRow, $EndRow
+                $data = $Worksheet.Range($address).Value2
+            }
+            catch {
+                $data = $null
+            }
+            if ($data -is [System.Array]) {
+                for ($offset = 0; $offset -lt $count; $offset++) {
+                    $item = $null
+                    $index = $offset + 1
+                    try {
+                        if ($data.Rank -ge 2) { $item = $data.GetValue($index, 1) }
+                        else { $item = $data.GetValue($index - 1) }
+                    }
+                    catch {
+                        $failed++
+                        $item = $null
+                    }
+                    [void]$list.Add((Convert-PilotageCellText $item))
+                }
+            }
+            $trust = ($failed -eq 0 -and $list.Count -eq $count)
+            if ($trust) {
+                $samples = @(0)
+                if ($count -gt 2) { $samples += 1 }
+                if ($count -gt 20) { $samples += 19 }
+                foreach ($sample in $samples) {
+                    $direct = Read-PilotageCellText -Worksheet $Worksheet -Row ($StartRow + $sample) -Column $Column
+                    if (([string]$list[$sample]) -ne $direct) {
+                        $trust = $false
+                        break
+                    }
+                }
+            }
+            if ($trust) { return @($list.ToArray()) }
+            [void]$list.Clear()
+            for ($row = $StartRow; $row -le $EndRow; $row++) {
+                [void]$list.Add((Read-PilotageCellText -Worksheet $Worksheet -Row $row -Column $Column))
+            }
+            return @($list.ToArray())
+        }
+        function Get-PilotageColumnText {
+            param($Worksheet, [int]$Column, [int]$StartRow, [int]$EndRow, [int]$StopAfterBlank = 0)
+            $all = New-Object System.Collections.Generic.List[string]
+            if ($EndRow -lt $StartRow -or $StartRow -lt 1) { return @() }
+            $blank = 0
+            $row = $StartRow
+            while ($row -le $EndRow) {
+                $chunkEnd = [Math]::Min($row + 199, $EndRow)
+                foreach ($value in @(Read-PilotageColumnChunk -Worksheet $Worksheet -Column $Column -StartRow $row -EndRow $chunkEnd)) {
+                    [void]$all.Add([string]$value)
+                    if ($StopAfterBlank -gt 0) {
+                        if ([string]::IsNullOrWhiteSpace([string]$value)) { $blank++ } else { $blank = 0 }
+                        if ($blank -ge $StopAfterBlank) {
+                            while ($all.Count -gt 0 -and [string]::IsNullOrWhiteSpace([string]$all[$all.Count - 1])) {
+                                $all.RemoveAt($all.Count - 1)
+                            }
+                            return @($all.ToArray())
+                        }
+                    }
+                }
+                $row = $chunkEnd + 1
+            }
+            if ($StopAfterBlank -gt 0) {
+                while ($all.Count -gt 0 -and [string]::IsNullOrWhiteSpace([string]$all[$all.Count - 1])) {
+                    $all.RemoveAt($all.Count - 1)
+                }
+            }
+            return @($all.ToArray())
+        }
+
+        $excel = $null
+        $workbook = $null
+        $started = $false
+        $previousAlerts = $true
+        try {
+            try {
+                $excel = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application')
+            }
+            catch {
+                $excel = New-Object -ComObject Excel.Application
+                $started = $true
+                $excel.Visible = $false
+            }
+            try { $previousAlerts = $excel.DisplayAlerts } catch { $previousAlerts = $true }
+            $excel.DisplayAlerts = $false
+            try { $excel.AskToUpdateLinks = $false } catch { }
+            try { $excel.AutomationSecurity = 3 } catch { }
+            $opened = $null
+            $lastError = 'Ouverture impossible.'
+            foreach ($candidate in @(Get-PilotageOpenCandidates $Url)) {
+                try {
+                    $opened = $excel.Workbooks.Open($candidate, 0, $true)
+                    break
+                }
+                catch {
+                    $lastError = $_.Exception.Message
+                }
+            }
+            if ($null -eq $opened) {
+                throw $lastError
+            }
+            $workbook = $opened
+            $sheet = $null
+            foreach ($candidate in @($workbook.Worksheets)) {
+                if ([string]$candidate.Name -eq 'Sheet1') {
+                    $sheet = $candidate
+                    break
+                }
+            }
+            if ($null -eq $sheet) {
+                foreach ($candidate in @($workbook.Worksheets)) {
+                    if ([string]$candidate.Name.Trim().Equals('Sheet1', [System.StringComparison]::OrdinalIgnoreCase)) {
+                        $sheet = $candidate
+                        break
+                    }
+                }
+            }
+            if ($null -eq $sheet) {
+                throw 'Feuille Sheet1 introuvable dans SAISIE_Pilotages.'
+            }
+            try { [void]$sheet.Activate() } catch { }
+            $orders = @(Get-PilotageColumnText -Worksheet $sheet -Column 10 -StartRow 1 -EndRow 20000 -StopAfterBlank 40)
+            $lastRow = $orders.Count
+            if ($lastRow -lt 1) { $lastRow = 1 }
+            $followers = @(Get-PilotageColumnText -Worksheet $sheet -Column 16 -StartRow 1 -EndRow $lastRow)
+            $raBes = @(Get-PilotageColumnText -Worksheet $sheet -Column 1 -StartRow 1 -EndRow $lastRow)
+            $assistants = @(Get-PilotageColumnText -Worksheet $sheet -Column 2 -StartRow 1 -EndRow $lastRow)
+            $rows = New-Object System.Collections.Generic.List[object]
+            $limit = $orders.Count
+            for ($i = 0; $i -lt $limit; $i++) {
+                [void]$rows.Add([pscustomobject]@{
+                    Numero = [string]$orders[$i]
+                    Suiveur = $(if ($i -lt $followers.Count) { [string]$followers[$i] } else { '' })
+                    RaBe = $(if ($i -lt $raBes.Count) { [string]$raBes[$i] } else { '' })
+                    Assistant = $(if ($i -lt $assistants.Count) { [string]$assistants[$i] } else { '' })
+                })
+            }
+            return ($rows.ToArray() | ConvertTo-Json -Compress -Depth 3)
+        }
+        finally {
+            if ($null -ne $workbook) {
+                try { $workbook.Close($false) | Out-Null } catch { }
+                if ($started) {
+                    try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($workbook) } catch { }
+                }
+                $workbook = $null
+            }
+            if ($null -ne $excel) {
+                try { $excel.DisplayAlerts = $previousAlerts } catch { }
+                if ($started) {
+                    try { $excel.Quit() } catch { }
+                    try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($excel) } catch { }
+                    [GC]::Collect()
+                    [GC]::WaitForPendingFinalizers()
+                }
+                $excel = $null
+            }
+        }
+    }
+
+    $session = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+    $runspace = [runspacefactory]::CreateRunspace($session)
+    $runspace.ApartmentState = 'STA'
+    $runspace.Open()
+    $powershell = [powershell]::Create()
+    try {
+        $powershell.Runspace = $runspace
+        [void]$powershell.AddScript($reader).AddArgument($PilotagePath)
+        $handle = $powershell.BeginInvoke()
+        if (-not $handle.AsyncWaitHandle.WaitOne(180000)) {
+            try { $powershell.Stop() } catch { }
+            $warning = 'Délai dépassé (180 s) pendant l''ouverture de SAISIE_Pilotages.'
+            if ($null -ne $Warnings) { [void]$Warnings.Add($warning) }
+            Write-CommandeRamasseLog -Text "AVERTISSEMENT : $warning" -ForegroundColor DarkYellow -Messages $Messages
+            return $map
+        }
+        $output = @($powershell.EndInvoke($handle))
+        $json = ''
+        if ($output.Count -gt 0 -and $null -ne $output[0]) {
+            $json = [string]$output[0]
+        }
+        if ($powershell.HadErrors -and [string]::IsNullOrWhiteSpace($json)) {
+            $detail = @($powershell.Streams.Error | ForEach-Object { $_.Exception.Message }) -join ' '
+            if ([string]::IsNullOrWhiteSpace($detail)) { $detail = 'Lecture Excel interrompue.' }
+            throw $detail
+        }
+        if ([string]::IsNullOrWhiteSpace($json) -or $json -eq 'null') {
+            $json = '[]'
+        }
+        $rows = @(ConvertFrom-Json $json)
+        $rawCount = 0
+        foreach ($row in $rows) {
+            if ($null -eq $row) { continue }
+            $rawCount++
+            $key = ConvertTo-CommandePilotageKey ([string]$row.Numero)
+            if ([string]::IsNullOrWhiteSpace($key) -or $key -notmatch '\d') { continue }
+            if ($map.ContainsKey($key)) { continue }
+            $map[$key] = [pscustomobject]@{
+                Suiveur   = [string]$row.Suiveur
+                RaBe      = [string]$row.RaBe
+                Assistant = [string]$row.Assistant
+            }
+        }
+    }
+    catch {
+        $warning = "Fichier pilotage illisible : $($_.Exception.Message)"
+        if ($null -ne $Warnings) { [void]$Warnings.Add($warning) }
+        Write-CommandeRamasseLog -Text "AVERTISSEMENT : $warning" -ForegroundColor DarkYellow -Messages $Messages
+        return @{}
+    }
+    finally {
+        $powershell.Dispose()
+        $runspace.Close()
+        $runspace.Dispose()
+    }
+
+    Clear-CommandePendingUiError
+    Write-CommandeRamasseLog -Text ("Pilotage : {0} commande(s) retenue(s), {1} ligne(s) lue(s) dans SAISIE_Pilotages." -f $map.Count, $rawCount) -ForegroundColor DarkCyan -Messages $Messages
+    return $map
+}
+
+function Clear-CommandePendingUiError {
+    try {
+        $forms = [System.Windows.Forms.Application]
+    }
+    catch {
+        return
+    }
+    for ($n = 0; $n -lt 6; $n++) {
+        try { $forms::DoEvents() } catch { }
+    }
+}
+
+function Update-CommandePilotageFields {
+    param(
+        $Commandes,
+        $Map,
+        $Messages
+    )
+
+    $suiveurCount = 0
+    $raCount = 0
+    $assistantCount = 0
+    if ($null -eq $Map -or -not ($Map -is [System.Collections.IDictionary])) {
+        Write-CommandeRamasseLog -Text 'AVERTISSEMENT : resultat pilotage inutilisable, suiveur, RA BE et Assistant BE laisses vides.' -ForegroundColor DarkYellow -Messages $Messages
+        return
+    }
+    Clear-CommandePendingUiError
+    $list = $Commandes
+    if ($list -isnot [System.Collections.IList]) {
+        $list = @($Commandes)
+    }
+    $warned = $false
+    for ($index = 0; $index -lt $list.Count; $index++) {
+        try {
+            $commande = $list[$index]
+            if ($null -eq $commande) { continue }
+            $key = ConvertTo-CommandePilotageKey ([string]$commande.NumeroCommande)
+            if ([string]::IsNullOrWhiteSpace($key) -or -not $Map.ContainsKey($key)) {
+                continue
+            }
+            $hit = $Map[$key]
+            $commande.SuiveurMarche = [string]$hit.Suiveur
+            $commande.RaBe = [string]$hit.RaBe
+            $commande.AssistantBe = [string]$hit.Assistant
+            if (-not [string]::IsNullOrWhiteSpace([string]$commande.SuiveurMarche)) { $suiveurCount++ }
+            if (-not [string]::IsNullOrWhiteSpace([string]$commande.RaBe)) { $raCount++ }
+            if (-not [string]::IsNullOrWhiteSpace([string]$commande.AssistantBe)) { $assistantCount++ }
+        }
+        catch {
+            if (-not $warned) {
+                $warning = "Pilotage incomplet (ligne $($_.InvocationInfo.ScriptLineNumber)) : $($_.Exception.Message)"
+                Write-CommandeRamasseLog -Text "AVERTISSEMENT : $warning" -ForegroundColor DarkYellow -Messages $Messages
+                $warned = $true
+            }
+        }
+    }
+    Write-CommandeRamasseLog -Text ("Suiveurs de marché : {0} commande(s) renseignée(s)" -f $suiveurCount) -ForegroundColor DarkCyan -Messages $Messages
+    Write-CommandeRamasseLog -Text ("RA BE : {0} commande(s) renseignée(s)" -f $raCount) -ForegroundColor DarkCyan -Messages $Messages
+    Write-CommandeRamasseLog -Text ("Assistant BE : {0} commande(s) renseignée(s)" -f $assistantCount) -ForegroundColor DarkCyan -Messages $Messages
+}
+
 function Get-CommandeSuiveurMap {
     param(
         [string]$PilotagePath,
@@ -1050,8 +1496,11 @@ function Get-CommandeSuiveurMap {
 
     $map = @{}
     if ([string]::IsNullOrWhiteSpace($PilotagePath)) {
-        Write-CommandeRamasseLog -Text 'Fichier pilotage non indiqué : suiveur de marché laissé vide.' -ForegroundColor DarkYellow -Messages $Messages
+        Write-CommandeRamasseLog -Text 'Fichier pilotage non indiqué : suiveur de marché, RA BE et Assistant BE laissés vides.' -ForegroundColor DarkYellow -Messages $Messages
         return $map
+    }
+    if ($PilotagePath -match '^(?i)https?://') {
+        return Get-CommandePilotageMapFromExcel -PilotagePath $PilotagePath -Warnings $Warnings -Messages $Messages
     }
     if (-not (Test-Path -LiteralPath $PilotagePath -PathType Leaf)) {
         $warning = "Fichier pilotage introuvable : $PilotagePath"
@@ -1123,9 +1572,11 @@ function Get-CommandeSuiveurMap {
         foreach ($rowNode in $sheetDoc.SelectNodes('//m:sheetData/m:row', $sheetNs)) {
             $numero = ''
             $suiveur = ''
+            $rabe = ''
+            $assistant = ''
             foreach ($cell in $rowNode.SelectNodes('m:c', $sheetNs)) {
                 $column = Get-CommandeExcelColumnNumber -CellRef ([string]$cell.GetAttribute('r'))
-                if ($column -ne 10 -and $column -ne 16) {
+                if ($column -ne 1 -and $column -ne 2 -and $column -ne 10 -and $column -ne 16) {
                     continue
                 }
                 $type = [string]$cell.GetAttribute('t')
@@ -1153,21 +1604,29 @@ function Get-CommandeSuiveurMap {
                     }
                 }
                 $text = $text.Trim()
-                if ($column -eq 10) {
+                if ($column -eq 1) {
+                    $rabe = $text
+                }
+                elseif ($column -eq 2) {
+                    $assistant = $text
+                }
+                elseif ($column -eq 10) {
                     $numero = $text
                 }
                 else {
                     $suiveur = $text
                 }
             }
-            if ([string]::IsNullOrWhiteSpace($numero) -or [string]::IsNullOrWhiteSpace($suiveur)) {
+            $key = ConvertTo-CommandePilotageKey $numero
+            if ([string]::IsNullOrWhiteSpace($key) -or $key -notmatch '\d') {
                 continue
             }
-            if ($numero -notmatch '\d') {
-                continue
-            }
-            if (-not $map.ContainsKey($numero)) {
-                $map[$numero] = $suiveur
+            if (-not $map.ContainsKey($key)) {
+                $map[$key] = [pscustomobject]@{
+                    Suiveur   = $suiveur
+                    RaBe      = $rabe
+                    Assistant = $assistant
+                }
             }
         }
         }
@@ -1184,7 +1643,7 @@ function Get-CommandeSuiveurMap {
         Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
     }
 
-    Write-CommandeRamasseLog -Text ("Pilotage : {0} suiveur(s) de marché ({1})" -f $map.Count, $PilotagePath) -ForegroundColor DarkCyan -Messages $Messages
+    Write-CommandeRamasseLog -Text ("Pilotage : {0} commande(s) lue(s) ({1})" -f $map.Count, $PilotagePath) -ForegroundColor DarkCyan -Messages $Messages
     return $map
 }
 
@@ -1377,6 +1836,9 @@ function Add-CommandeMethodeComplements {
             PathCommande   = ''
             PathMethode    = $folder.Path
             SuiveurMarche  = ''
+            RaBe           = ''
+            AssistantBe    = ''
+            Traité         = 'NON'
             Client         = [string]$source.Client
             PartNbr        = [string]$source.PartNbr
             Modele         = $modele
@@ -1444,7 +1906,6 @@ function Build-CommandeDatabase {
     }
 
     $pairs = @($pairList.ToArray())
-    $suiveurMap = Get-CommandeSuiveurMap -PilotagePath $PilotagePath -Warnings $warnings -Messages $messages
     $methodeMap = Get-CommandeMethodePathMap -MethodeFolder $MethodeFolder
     $modeleMap = Get-CommandeModeleMap
     $resolvedMethodeFolder = ''
@@ -1469,7 +1930,6 @@ function Build-CommandeDatabase {
 
     $methodeMatchCount = 0
     $modeleMatchCount = 0
-    $suiveurMatchCount = 0
     $pairTotal = $pairs.Count
     $pairIndex = 0
     Write-CommandeRamasseLog -Text "Lecture des fichiers Definition / Fiche..." -ForegroundColor DarkYellow -Messages $messages
@@ -1497,20 +1957,15 @@ function Build-CommandeDatabase {
                 $modeleMatchCount++
             }
 
-            $suiveur = ''
-            if ($null -ne $suiveurMap -and $suiveurMap.ContainsKey([string]$pair.NumeroCommande)) {
-                $suiveur = [string]$suiveurMap[[string]$pair.NumeroCommande]
-            }
-            if (-not [string]::IsNullOrWhiteSpace($suiveur)) {
-                $suiveurMatchCount++
-            }
-
             [void]$commandes.Add([PSCustomObject]@{
                 NumeroCommande = $pair.NumeroCommande
                 AffaireDossier = $pair.AffaireDossier
                 PathCommande   = $pair.PathCommande
                 PathMethode    = $pathMethode
-                SuiveurMarche  = $suiveur
+                SuiveurMarche  = ''
+                RaBe           = ''
+                AssistantBe    = ''
+                Traité         = 'NON'
                 Client         = $definition.Client
                 PartNbr        = $fiche.PartNbr
                 Modele         = $modele
@@ -1531,6 +1986,19 @@ function Build-CommandeDatabase {
     }
 
     Add-CommandeMethodeComplements -Commandes $commandes -MethodeFolder $resolvedMethodeFolder -ExportClientPath $ExportClientPath -ModeleMap $modeleMap -Warnings $warnings -Messages $messages
+    Update-CommandeTraiteFields -Commandes $commandes -Messages $messages
+
+    Write-CommandeRamasseLog -Text 'Lecture du pilotage (suiveur, RA BE, Assistant BE)...' -ForegroundColor DarkYellow -Messages $messages
+    $pilotageMap = @{}
+    try {
+        $pilotageMap = Get-CommandeSuiveurMap -PilotagePath $PilotagePath -Warnings $warnings -Messages $messages
+        Update-CommandePilotageFields -Commandes $commandes -Map $pilotageMap -Messages $messages
+    }
+    catch {
+        $warning = "Pilotage non applique (ligne $($_.InvocationInfo.ScriptLineNumber)) : $($_.Exception.Message)"
+        [void]$warnings.Add($warning)
+        Write-CommandeRamasseLog -Text "AVERTISSEMENT : $warning" -ForegroundColor DarkYellow -Messages $messages
+    }
 
     Write-CommandeRamasseLog -Text 'Creation des index...' -ForegroundColor DarkYellow -Messages $messages
     $commandeArray = @($commandes.ToArray())
@@ -1542,7 +2010,6 @@ function Build-CommandeDatabase {
     }
 
     Write-CommandeRamasseLog -Text "Modèles : $modeleMatchCount associé(s) sur $($commandeArray.Count) commande(s)" -ForegroundColor DarkCyan -Messages $messages
-    Write-CommandeRamasseLog -Text "Suiveurs de marché : $suiveurMatchCount commande(s) renseignée(s)" -ForegroundColor DarkCyan -Messages $messages
 
     return [PSCustomObject]@{
         RootFolder     = $resolvedRoot
@@ -1554,6 +2021,72 @@ function Build-CommandeDatabase {
         Indexes        = $indexes
         Warnings       = @($warnings.ToArray())
         Messages       = @($messages.ToArray())
+    }
+}
+
+function ConvertTo-CommandeJsonValue {
+    param($Value)
+    if ($null -eq $Value) { return 'null' }
+    $json = $Value | ConvertTo-Json -Compress -Depth 4
+    if ([string]::IsNullOrWhiteSpace($json)) { return 'null' }
+    return $json
+}
+
+function Write-CommandeDatabaseJsonFile {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)]$Database,
+        [string]$MethodeFolder
+    )
+
+    $commandes = $Database.Commandes
+    if ($commandes -isnot [System.Collections.IList]) {
+        $commandes = @($Database.Commandes)
+    }
+    $count = $commandes.Count
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $writer = New-Object System.IO.StreamWriter($Path, $false, $utf8)
+    try {
+        $writer.WriteLine('{')
+        $writer.Write('  "RootFolder": ')
+        $writer.Write((ConvertTo-CommandeJsonValue $Database.RootFolder))
+        $writer.WriteLine(',')
+        $writer.Write('  "MethodeFolder": ')
+        $writer.Write((ConvertTo-CommandeJsonValue $MethodeFolder))
+        $writer.WriteLine(',')
+        $writer.Write('  "GeneratedAt": ')
+        $writer.Write((ConvertTo-CommandeJsonValue $Database.GeneratedAt))
+        $writer.WriteLine(',')
+        $writer.Write('  "CommandeCount": ')
+        $writer.Write((ConvertTo-CommandeJsonValue $Database.CommandeCount))
+        $writer.WriteLine(',')
+        $writer.WriteLine('  "Commandes": [')
+        for ($index = 0; $index -lt $count; $index++) {
+            $commande = $commandes[$index]
+            $piece = '{}'
+            try {
+                $piece = $commande | ConvertTo-Json -Depth 12 -Compress
+            }
+            catch {
+                $numero = ''
+                try { $numero = [string]$commande.NumeroCommande } catch { $numero = '' }
+                $piece = '{"NumeroCommande":' + (ConvertTo-CommandeJsonValue $numero) + '}'
+                Write-CommandeRamasseLog -Text ("AVERTISSEMENT : commande non serialisee : " + $numero + ' — ' + $_.Exception.Message) -ForegroundColor DarkYellow
+            }
+            if ([string]::IsNullOrWhiteSpace($piece)) { $piece = '{}' }
+            $writer.Write('    ')
+            $writer.Write($piece)
+            if ($index -lt ($count - 1)) { $writer.Write(',') }
+            $writer.WriteLine()
+            if ((($index + 1) % 100) -eq 0) {
+                Write-CommandeRamasseLog -Text ("Serialisation JSON : {0}/{1}" -f ($index + 1), $count) -ForegroundColor DarkGray
+            }
+        }
+        $writer.WriteLine('  ]')
+        $writer.WriteLine('}')
+    }
+    finally {
+        $writer.Dispose()
     }
 }
 
@@ -1571,13 +2104,13 @@ function Export-CommandeDatabaseZip {
 
     try {
         Write-CommandeRamasseLog -Text 'Serialisation JSON...' -ForegroundColor DarkGray
-        $databasePayload = [PSCustomObject]@{
-            RootFolder    = $Database.RootFolder
-            MethodeFolder = $(if ($null -ne $Database.PSObject.Properties['MethodeFolder']) { $Database.MethodeFolder } else { '' })
-            GeneratedAt   = $Database.GeneratedAt
-            CommandeCount = $Database.CommandeCount
-            Commandes     = @($Database.Commandes)
+        $methodeFolder = ''
+        if ($null -ne $Database.PSObject.Properties['MethodeFolder'] -and $null -ne $Database.MethodeFolder) {
+            $methodeFolder = [string]$Database.MethodeFolder
         }
+        $databasePath = Join-Path $tempRoot $script:CommandeDatabaseJsonName
+        $manifestPath = Join-Path $tempRoot $script:CommandeManifestJsonName
+        Write-CommandeDatabaseJsonFile -Path $databasePath -Database $Database -MethodeFolder $methodeFolder
 
         $manifestPayload = [PSCustomObject]@{
             RootFolder    = $Database.RootFolder
@@ -1585,14 +2118,7 @@ function Export-CommandeDatabaseZip {
             CommandeCount = $Database.CommandeCount
             Warnings      = @($Database.Warnings)
         }
-
-        $databaseJson = $databasePayload | ConvertTo-Json -Depth 12 -Compress:$false
         $manifestJson = $manifestPayload | ConvertTo-Json -Depth 6 -Compress:$false
-
-        $databasePath = Join-Path $tempRoot $script:CommandeDatabaseJsonName
-        $manifestPath = Join-Path $tempRoot $script:CommandeManifestJsonName
-
-        [System.IO.File]::WriteAllText($databasePath, $databaseJson, (New-Object System.Text.UTF8Encoding $false))
         [System.IO.File]::WriteAllText($manifestPath, $manifestJson, (New-Object System.Text.UTF8Encoding $false))
         Write-CommandeRamasseLog -Text 'Compression de l''archive ZIP...' -ForegroundColor DarkGray
 
@@ -2456,6 +2982,17 @@ function Test-CommandeFirstVanSmallerThan {
     return ([string]::Compare($candidateNorm, $referenceNorm, [StringComparison]::OrdinalIgnoreCase) -lt 0)
 }
 
+function Test-CommandeTraiteOui {
+    param([object]$Commande)
+
+    if ($null -eq $Commande) {
+        return $false
+    }
+
+    $value = (Get-CommandeTextProperty -Commande $Commande -Name ('Trait' + [char]233)).Trim()
+    return $value.Equals('OUI', [StringComparison]::OrdinalIgnoreCase)
+}
+
 function Find-CommandesBySimilarity {
     param(
         [Parameter(Mandatory = $true)]
@@ -2465,6 +3002,7 @@ function Find-CommandesBySimilarity {
         [int]$MaxResults = 5,
         [switch]$SameModele,
         [switch]$SmallerVan,
+        [switch]$TraiteMethodes,
 
         [ValidateSet('OPT-CT', 'FLF')]
         [string]$Mode = 'OPT-CT'
@@ -2489,6 +3027,10 @@ function Find-CommandesBySimilarity {
         }
 
         if ($SmallerVan -and -not (Test-CommandeFirstVanSmallerThan -Candidate $candidate -Reference $Commande)) {
+            continue
+        }
+
+        if ($TraiteMethodes -and -not (Test-CommandeTraiteOui -Commande $candidate)) {
             continue
         }
 
@@ -2568,6 +3110,7 @@ function Format-CommandeSimilarityResultText {
         [object[]]$Results,
         [switch]$SameModele,
         [switch]$SmallerVan,
+        [switch]$TraiteMethodes,
 
         [ValidateSet('OPT-CT', 'FLF')]
         [string]$Mode = 'OPT-CT'
@@ -2597,6 +3140,9 @@ function Format-CommandeSimilarityResultText {
             [void]$lines.Add('Filtre VAN : premier VAN inf' + [char]233 + "rieur " + [char]224 + " $referenceVan.")
         }
     }
+    if ($TraiteMethodes) {
+        [void]$lines.Add('Filtre Trait' + [char]233 + ' : uniquement les commandes avec Trait' + [char]233 + ' = OUI.')
+    }
 
     if ($Mode -eq 'FLF') {
         [void]$lines.Add('Crit' + [char]232 + 're : mode FLF = FLF en plus/moins + quantit' + [char]233 + 's diff' + [char]233 + 'rentes. Plus le facteur est bas, plus la commande est proche.')
@@ -2613,6 +3159,9 @@ function Format-CommandeSimilarityResultText {
         }
         if ($SmallerVan) {
             [void]$emptyParts.Add('avec un N' + [char]176 + ' VAN plus petit')
+        }
+        if ($TraiteMethodes) {
+            [void]$emptyParts.Add('avec Trait' + [char]233 + ' = OUI')
         }
         if ($emptyParts.Count -gt 0) {
             [void]$lines.Add('(aucune autre commande ' + ($emptyParts -join ' et ') + ')')
@@ -2926,6 +3475,9 @@ function Format-CommandeDetailText {
     [void]$lines.Add("VP : $($Commande.PartNbr)")
     $modele = Get-CommandeTextProperty -Commande $Commande -Name 'Modele'
     [void]$lines.Add("Modèle : $modele")
+    $traite = Get-CommandeTextProperty -Commande $Commande -Name 'Traité'
+    if ([string]::IsNullOrWhiteSpace($traite)) { $traite = 'NON' }
+    [void]$lines.Add("Traité : $traite")
     foreach ($pathLine in @(Format-CommandePathLinkLines -Commande $Commande -ShowPath)) {
         [void]$lines.Add($pathLine)
     }

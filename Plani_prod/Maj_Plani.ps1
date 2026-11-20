@@ -494,16 +494,23 @@ using System.Text;
 
 namespace Nono
 {
+    public sealed class PlaniPilotageInfo
+    {
+        public string Suiveur { get; set; }
+        public string RaBe { get; set; }
+        public string Assistant { get; set; }
+    }
+
     public static class PlaniSuiveurIndex
     {
-        public static Dictionary<string, string> Empty()
+        public static Dictionary<string, PlaniPilotageInfo> Empty()
         {
-            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            return new Dictionary<string, PlaniPilotageInfo>(StringComparer.OrdinalIgnoreCase);
         }
 
-        public static Dictionary<string, string> Load(Stream stream)
+        public static Dictionary<string, PlaniPilotageInfo> Load(Stream stream)
         {
-            Dictionary<string, string> map = Empty();
+            Dictionary<string, PlaniPilotageInfo> map = Empty();
             using (var reader = new StreamReader(stream, Encoding.UTF8, true, 65536, true))
             {
                 var containers = new Stack<bool>();
@@ -519,6 +526,8 @@ namespace Nono
                 string key = null;
                 string numero = null;
                 string suiveur = null;
+                string rabe = null;
+                string assistant = null;
                 int raw;
                 while ((raw = reader.Read()) != -1)
                 {
@@ -564,7 +573,7 @@ namespace Nono
                             }
                             else if (objectDepth == 2)
                             {
-                                Remember(key, text, ref numero, ref suiveur);
+                                Remember(key, text, ref numero, ref suiveur, ref rabe, ref assistant);
                             }
                             continue;
                         }
@@ -581,7 +590,7 @@ namespace Nono
                         }
                         if (objectDepth == 2)
                         {
-                            Remember(key, literal.ToString(), ref numero, ref suiveur);
+                            Remember(key, literal.ToString(), ref numero, ref suiveur, ref rabe, ref assistant);
                         }
                         inLiteral = false;
                     }
@@ -600,6 +609,8 @@ namespace Nono
                         {
                             numero = null;
                             suiveur = null;
+                            rabe = null;
+                            assistant = null;
                         }
                         key = null;
                         expectKey = true;
@@ -615,7 +626,7 @@ namespace Nono
                     {
                         if (objectDepth == 2)
                         {
-                            Store(map, numero, suiveur);
+                            Store(map, numero, suiveur, rabe, assistant);
                         }
                         if (containers.Count > 0)
                         {
@@ -648,7 +659,7 @@ namespace Nono
                         key = null;
                         continue;
                     }
-                    if (!char.IsWhiteSpace(ch) && objectDepth == 2 && (key == "NumeroCommande" || key == "SuiveurMarche"))
+                    if (!char.IsWhiteSpace(ch) && objectDepth == 2 && (key == "NumeroCommande" || key == "SuiveurMarche" || key == "RaBe" || key == "AssistantBe"))
                     {
                         inLiteral = true;
                         literal.Length = 0;
@@ -659,7 +670,7 @@ namespace Nono
             return map;
         }
 
-        static void Remember(string key, string text, ref string numero, ref string suiveur)
+        static void Remember(string key, string text, ref string numero, ref string suiveur, ref string rabe, ref string assistant)
         {
             if (string.IsNullOrEmpty(text) || text == "null")
             {
@@ -673,15 +684,31 @@ namespace Nono
             {
                 suiveur = text;
             }
+            else if (key == "RaBe")
+            {
+                rabe = text;
+            }
+            else if (key == "AssistantBe")
+            {
+                assistant = text;
+            }
         }
 
-        static void Store(Dictionary<string, string> map, string numero, string suiveur)
+        static void Store(Dictionary<string, PlaniPilotageInfo> map, string numero, string suiveur, string rabe, string assistant)
         {
-            if (string.IsNullOrEmpty(numero) || string.IsNullOrEmpty(suiveur) || map.ContainsKey(numero))
+            if (string.IsNullOrEmpty(numero) || map.ContainsKey(numero))
             {
                 return;
             }
-            map[numero] = suiveur;
+            if (string.IsNullOrEmpty(suiveur) && string.IsNullOrEmpty(rabe) && string.IsNullOrEmpty(assistant))
+            {
+                return;
+            }
+            var info = new PlaniPilotageInfo();
+            info.Suiveur = suiveur ?? "";
+            info.RaBe = rabe ?? "";
+            info.Assistant = assistant ?? "";
+            map[numero] = info;
         }
 
         static bool IsLiteralChar(char ch)
@@ -1449,13 +1476,22 @@ function Write-PlaniLog {
         'Blue' { $color = [System.Drawing.Color]::DarkSlateGray }
     }
 
-    $box.SelectionStart = $box.TextLength
-    $box.SelectionLength = 0
-    $box.SelectionColor = $color
-    $box.AppendText($Text + "`r`n")
-    $box.SelectionColor = $box.ForeColor
-    $box.ScrollToCaret()
-    [System.Windows.Forms.Application]::DoEvents()
+    try {
+        $box.SelectionStart = $box.TextLength
+        $box.SelectionLength = 0
+        $box.SelectionColor = $color
+        $box.AppendText($Text + "`r`n")
+        $box.SelectionColor = $box.ForeColor
+        $box.ScrollToCaret()
+    }
+    catch { }
+    Clear-PlaniPendingUiError
+}
+
+function Clear-PlaniPendingUiError {
+    for ($n = 0; $n -lt 6; $n++) {
+        try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+    }
 }
 
 function Get-PlaniProprietairesCellules {
@@ -1578,6 +1614,22 @@ function ConvertTo-PlaniJsonText {
     return '"' + $escaped + '"'
 }
 
+function ConvertTo-PlaniCommandeKey {
+    param([AllowNull()][string]$Value)
+
+    $text = ([string]$Value).Trim()
+    if ($text -match '^(?<n>\d+)[\.,]0+$') {
+        $text = $Matches['n']
+    }
+    if ([string]::IsNullOrWhiteSpace($text)) {
+        return ''
+    }
+    if ($text.Length -gt 2 -and $text.EndsWith('SA', [System.StringComparison]::OrdinalIgnoreCase)) {
+        $text = $text.Substring(0, $text.Length - 2).Trim()
+    }
+    return $text.ToUpperInvariant()
+}
+
 function New-PlaniLigneTable {
     param(
         [object[]]$Rows,
@@ -1585,6 +1637,7 @@ function New-PlaniLigneTable {
         [object[]]$Modeles,
         $Auteurs,
         $SuiveurParCommande,
+        $OpenCommandes,
         [datetime]$Day = ([datetime]::Today),
         [string]$Ligne = ''
     )
@@ -1628,21 +1681,50 @@ function New-PlaniLigneTable {
         }
         $modele = Resolve-PlaniModele -Vp $vp -Modeles $Modeles
         $suiveur = ''
+        $rabe = ''
+        $assistant = ''
         if (-not [string]::IsNullOrWhiteSpace($numero) -and $null -ne $SuiveurParCommande) {
             $suiveurNoms = New-Object System.Collections.Generic.List[string]
+            $raNoms = New-Object System.Collections.Generic.List[string]
+            $assistantNoms = New-Object System.Collections.Generic.List[string]
             foreach ($bit in $numero.Split(',')) {
                 $key = $bit.Trim()
                 if ([string]::IsNullOrWhiteSpace($key) -or -not $SuiveurParCommande.ContainsKey($key)) {
                     continue
                 }
-                $nomSuiveur = [string]$SuiveurParCommande[$key]
+                $hit = $SuiveurParCommande[$key]
+                $nomSuiveur = [string]$hit.Suiveur
+                $nomRa = [string]$hit.RaBe
+                $nomAssistant = [string]$hit.Assistant
                 if (-not [string]::IsNullOrWhiteSpace($nomSuiveur) -and -not $suiveurNoms.Contains($nomSuiveur)) {
                     [void]$suiveurNoms.Add($nomSuiveur)
                 }
+                if (-not [string]::IsNullOrWhiteSpace($nomRa) -and -not $raNoms.Contains($nomRa)) {
+                    [void]$raNoms.Add($nomRa)
+                }
+                if (-not [string]::IsNullOrWhiteSpace($nomAssistant) -and -not $assistantNoms.Contains($nomAssistant)) {
+                    [void]$assistantNoms.Add($nomAssistant)
+                }
             }
             $suiveur = $suiveurNoms -join ', '
+            $rabe = $raNoms -join ', '
+            $assistant = $assistantNoms -join ', '
         }
-        [void]$body.Append('<tr data-suiveur="' + (ConvertTo-PlaniHtmlText $suiveur) + '">')
+        $ouvert = $false
+        if ($null -ne $OpenCommandes -and -not [string]::IsNullOrWhiteSpace($numero)) {
+            foreach ($bit in $numero.Split(',')) {
+                $openKey = ConvertTo-PlaniCommandeKey $bit
+                if (-not [string]::IsNullOrWhiteSpace($openKey) -and $OpenCommandes.ContainsKey($openKey)) {
+                    $ouvert = $true
+                    break
+                }
+            }
+        }
+        $rowClass = ''
+        if ($ouvert) {
+            $rowClass = ' class="ouvert"'
+        }
+        [void]$body.Append('<tr' + $rowClass + ' data-suiveur="' + (ConvertTo-PlaniHtmlText $suiveur) + '" data-rabe="' + (ConvertTo-PlaniHtmlText $rabe) + '" data-assistant="' + (ConvertTo-PlaniHtmlText $assistant) + '">')
         [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $van) + '</td>')
         [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $marche) + '</td>')
         [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $numero) + '</td>')
@@ -1730,13 +1812,39 @@ function New-PlaniLigneTable {
     return '<div class="wrap"><div class="grille"><table><thead><tr>' + $head.ToString() + '</tr></thead><tbody>' + $body.ToString() + '</tbody></table></div><section class="rapport" id="' + $zoneId + '"><p class="vide">Cliquez sur une cellule pour afficher la commande.</p></section></div><script type="application/json" class="rapports-data" data-zone="' + $Ligne + '">' + $rapportJson + '</script>'
 }
 
+function ConvertTo-PlaniLiaisonJson {
+    param($ItemsByCommand)
+
+    if ($null -eq $ItemsByCommand -or $ItemsByCommand.Count -eq 0) {
+        return '{}'
+    }
+    $parts = New-Object System.Collections.Generic.List[string]
+    foreach ($key in @($ItemsByCommand.Keys)) {
+        $entry = $ItemsByCommand[$key]
+        if ($null -eq $entry) { continue }
+        $rows = New-Object System.Collections.Generic.List[string]
+        foreach ($item in $entry) {
+            if ($null -eq $item) { continue }
+            [void]$rows.Add('{"probleme":' + (ConvertTo-PlaniJsonText ([string]$item.Probleme)) + ',"solution":' + (ConvertTo-PlaniJsonText ([string]$item.Solution)) + '}')
+        }
+        if ($rows.Count -eq 0) { continue }
+        [void]$parts.Add((ConvertTo-PlaniJsonText ([string]$key)) + ':[' + ($rows.ToArray() -join ',') + ']')
+    }
+    if ($parts.Count -eq 0) {
+        return '{}'
+    }
+    return '{' + ($parts.ToArray() -join ',') + '}'
+}
+
 function New-PlaniProdHtml {
     param(
         $CommandeParVp,
         $SuiveurParCommande,
         [object[]]$Modeles,
         $Lignes,
-        [datetime]$Day
+        [datetime]$Day,
+        $OpenCommandes,
+        $LiaisonItems
     )
 
     $culture = [cultureinfo]::GetCultureInfo('fr-FR')
@@ -1758,6 +1866,7 @@ function New-PlaniProdHtml {
     if ([string]::IsNullOrWhiteSpace($active)) {
         $active = $firstSuffix
     }
+    $liaisonJson = ConvertTo-PlaniLiaisonJson $LiaisonItems
 
     $tabs = New-Object System.Text.StringBuilder
     $panels = New-Object System.Text.StringBuilder
@@ -1775,7 +1884,7 @@ function New-PlaniProdHtml {
         [void]$tabs.Append('<button type="button" class="' + $tabClass + '" role="tab" data-ligne="' + $suffix + '" aria-selected="' + $selected + '">' + (ConvertTo-PlaniHtmlText $suffix) + '</button>')
         [void]$panels.Append('<section id="ligne-' + $suffix + '" class="' + $panelClass + '" role="tabpanel">')
         if ($ligne.Ready) {
-            [void]$panels.Append((New-PlaniLigneTable -Rows @($ligne.Rows) -CommandeParVp $CommandeParVp -SuiveurParCommande $SuiveurParCommande -Modeles $Modeles -Auteurs $ligne.Auteurs -Day $Day -Ligne $suffix))
+            [void]$panels.Append((New-PlaniLigneTable -Rows @($ligne.Rows) -CommandeParVp $CommandeParVp -SuiveurParCommande $SuiveurParCommande -Modeles $Modeles -Auteurs $ligne.Auteurs -OpenCommandes $OpenCommandes -Day $Day -Ligne $suffix))
         }
         else {
             [void]$panels.Append('<p class="wip">En cours de construction</p>')
@@ -1817,6 +1926,10 @@ td.heure.veille, td.date.veille { color: rgba(28, 40, 48, 0.5); font-weight: 400
 td.date.courant { font-weight: 700; }
 td.heure.suivant { font-weight: 400; }
 td.heure.proche { color: #e06700; font-weight: 700; }
+tr.ouvert td,
+tr.ouvert td.heure.veille,
+tr.ouvert td.date.veille,
+tr.ouvert td.heure.proche { color: #c0392b; }
 td.piste, tr:nth-child(even) td.piste { background: #fff4c4; }
 th.piste { background: #fff4c4; color: #1c2830; }
 td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
@@ -1831,6 +1944,9 @@ td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
 .rapport a { color: #1f4e5f; cursor: pointer; }
 .rapport tr.dossier td { background: #f4efe6; color: #5c6b73; font-size: 12px; word-break: break-all; }
 .rapport .vide { margin: 0; color: #5c6b73; }
+.rapport table.liaison { margin-top: 14px; }
+.rapport table.liaison td { color: #1c2830; }
+.rapport table.liaison tr.sans-solution td { color: #e57373; }
 </style>
 </head>
 <body>
@@ -1840,6 +1956,7 @@ td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
 $($tabs.ToString())
 </div>
 $($panels.ToString())
+<script type="application/json" id="liaison-data">$liaisonJson</script>
 <script>
 (function () {
   var tabs = document.querySelectorAll('[role="tab"]');
@@ -2003,6 +2120,49 @@ $($panels.ToString())
     vide.textContent = 'Cliquez sur une cellule pour afficher la commande.';
     zone.appendChild(vide);
   }
+  var liaisons = {};
+  var liaisonNode = document.getElementById('liaison-data');
+  if (liaisonNode) {
+    try { liaisons = JSON.parse(liaisonNode.textContent || '{}'); } catch (ignoreLiaison) {}
+  }
+  function cleCommande(value) {
+    var text = (value || '').replace(/^\s+|\s+$/g, '');
+    var coupe = text.match(/^(\d+)[.,]0+/);
+    if (coupe) text = coupe[1];
+    if (text.length > 2 && text.slice(-2).toUpperCase() === 'SA') text = text.slice(0, -2).replace(/\s+$/g, '');
+    return text.toUpperCase();
+  }
+  function ajouterLiaisons(zone, row) {
+    if (!row || !row.children || row.children.length < 3) return;
+    var numero = texte(row.children[2]);
+    if (!numero) return;
+    var bits = numero.split(',');
+    var lignes = [];
+    for (var i = 0; i < bits.length; i++) {
+      var key = cleCommande(bits[i]);
+      var list = liaisons[key];
+      if (!list || !list.length) continue;
+      for (var j = 0; j < list.length; j++) lignes.push(list[j]);
+    }
+    if (!lignes.length) return;
+    var table = document.createElement('table');
+    table.className = 'liaison';
+    var body = document.createElement('tbody');
+    for (var r = 0; r < lignes.length; r++) {
+      var tr = document.createElement('tr');
+      var solution = lignes[r].solution || '';
+      if (!solution.replace(/^\s+|\s+$/g, '')) tr.className = 'sans-solution';
+      var problemeCell = document.createElement('td');
+      problemeCell.textContent = lignes[r].probleme || '';
+      var solutionCell = document.createElement('td');
+      solutionCell.textContent = solution;
+      tr.appendChild(problemeCell);
+      tr.appendChild(solutionCell);
+      body.appendChild(tr);
+    }
+    table.appendChild(body);
+    zone.appendChild(table);
+  }
   function afficher(cell) {
     var zone = zoneDe(cell);
     if (!zone) return;
@@ -2017,6 +2177,8 @@ $($panels.ToString())
     box.className = 'fiche';
     champ(box, 'Commande', texte(row.children[2]));
     champ(box, 'Suiveur de marché', row.getAttribute('data-suiveur'));
+    champ(box, 'RA BE', row.getAttribute('data-rabe'));
+    champ(box, 'Assistant BE', row.getAttribute('data-assistant'));
     champ(box, 'VAN', texte(row.children[0]));
     champ(box, 'Marché', texte(row.children[1]));
     champ(box, 'Modèle', texte(row.children[3]));
@@ -2034,6 +2196,7 @@ $($panels.ToString())
         vide.textContent = 'Aucun PowerPoint pour ce poste.';
         zone.appendChild(vide);
       }
+      ajouterLiaisons(zone, row);
       return;
     }
     var table = document.createElement('table');
@@ -2074,6 +2237,7 @@ $($panels.ToString())
     }
     table.appendChild(body);
     zone.appendChild(table);
+    ajouterLiaisons(zone, row);
   }
   var cellules = document.querySelectorAll('td');
   for (var c = 0; c < cellules.length; c++) {
@@ -2087,6 +2251,409 @@ $($panels.ToString())
 </html>
 "@
     return $html
+}
+
+function Get-PlaniOpenCommandes {
+    param($Config)
+
+    $map = @{}
+    $items = @{}
+    $path = ''
+    if ($null -ne $Config -and $Config.ContainsKey('LiaisonPath') -and $null -ne $Config.LiaisonPath) {
+        $path = ([string]$Config.LiaisonPath).Trim()
+    }
+    if ([string]::IsNullOrWhiteSpace($path)) {
+        Write-PlaniLog -Text 'Point Q & A non indiqué : aucune ligne en rouge.' -ColorName 'Gold'
+        return (New-PlaniLiaisonResult -Open $map -Items $items)
+    }
+    if ($path -notmatch '^(?i)https?://' -and -not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        Write-PlaniLog -Text ('AVERTISSEMENT : fichier Point Q & A introuvable : ' + $path) -ColorName 'Gold'
+        return (New-PlaniLiaisonResult -Open $map -Items $items)
+    }
+
+    $reader = {
+        param([string]$Url)
+        $ErrorActionPreference = 'Stop'
+        Set-StrictMode -Off
+        function Convert-LiaisonCellText {
+            param($Value)
+            if ($null -eq $Value) { return '' }
+            if ($Value -is [double] -or $Value -is [float] -or $Value -is [decimal] -or $Value -is [int] -or $Value -is [long]) {
+                return ([double]$Value).ToString('0', [cultureinfo]::InvariantCulture)
+            }
+            return ([string]$Value).Trim()
+        }
+        function Get-LiaisonOpenCandidates {
+            param([string]$Address)
+            $list = New-Object System.Collections.Generic.List[string]
+            $trimmed = ([string]$Address).Trim()
+            if (-not [string]::IsNullOrWhiteSpace($trimmed)) {
+                [void]$list.Add($trimmed)
+            }
+            try { $uri = [Uri]$trimmed } catch { $uri = $null }
+            if ($null -ne $uri -and $uri.AbsolutePath -match '(?i)^/:x:/r/(.+)$') {
+                $direct = $uri.Scheme + '://' + $uri.Host + '/' + [Uri]::UnescapeDataString($Matches[1])
+                if (-not $list.Contains($direct)) {
+                    [void]$list.Add($direct)
+                }
+            }
+            return @($list.ToArray())
+        }
+        function Get-LiaisonColumnLetter {
+            param([int]$Column)
+            $value = $Column
+            $letters = ''
+            while ($value -gt 0) {
+                $value--
+                $letters = ([char](65 + ($value % 26))) + $letters
+                $value = [int][Math]::Floor($value / 26)
+            }
+            return $letters
+        }
+        function Read-LiaisonCellText {
+            param($Worksheet, [int]$Row, [int]$Column)
+            try {
+                return (Convert-LiaisonCellText $Worksheet.Cells.Item($Row, $Column).Value2)
+            }
+            catch {
+                try { return (([string]$Worksheet.Cells.Item($Row, $Column).Text).Trim()) } catch { return '' }
+            }
+        }
+        function Get-LiaisonColumnText {
+            param($Worksheet, [int]$Column, [int]$StartRow, [int]$EndRow)
+            $list = New-Object System.Collections.Generic.List[string]
+            if ($EndRow -lt $StartRow -or $StartRow -lt 1) {
+                return @()
+            }
+            $count = $EndRow - $StartRow + 1
+            if ($count -eq 1) {
+                return @((Read-LiaisonCellText -Worksheet $Worksheet -Row $StartRow -Column $Column))
+            }
+            $data = $null
+            try {
+                $address = '{0}{1}:{0}{2}' -f (Get-LiaisonColumnLetter $Column), $StartRow, $EndRow
+                $data = $Worksheet.Range($address).Value2
+            }
+            catch {
+                $data = $null
+            }
+            if ($data -is [System.Array]) {
+                for ($offset = 0; $offset -lt $count; $offset++) {
+                    $item = $null
+                    $index = $offset + 1
+                    try {
+                        if ($data.Rank -ge 2) { $item = $data.GetValue($index, 1) }
+                        else { $item = $data.GetValue($index - 1) }
+                    }
+                    catch {
+                        $item = $null
+                    }
+                    [void]$list.Add((Convert-LiaisonCellText $item))
+                }
+                foreach ($item in $list) {
+                    if (-not [string]::IsNullOrWhiteSpace([string]$item)) {
+                        return @($list.ToArray())
+                    }
+                }
+            }
+            [void]$list.Clear()
+            for ($row = $StartRow; $row -le $EndRow; $row++) {
+                [void]$list.Add((Read-LiaisonCellText -Worksheet $Worksheet -Row $row -Column $Column))
+            }
+            return @($list.ToArray())
+        }
+
+        function Test-LiaisonRetry {
+            param([string]$Message)
+            return $Message -match '80010001|80020005|RPC_E_CALL_REJECTED|rejet|types des arguments'
+        }
+        $excel = $null
+        $workbook = $null
+        $started = $false
+        $previousAlerts = $true
+        $attempt = 0
+        try {
+        while ($attempt -lt 5) {
+            $attempt++
+        try {
+            if ($null -eq $excel) {
+                try {
+                    $excel = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application')
+                }
+                catch {
+                    $excel = New-Object -ComObject Excel.Application
+                    $started = $true
+                    $excel.Visible = $false
+                }
+            }
+            try { $previousAlerts = $excel.DisplayAlerts } catch { $previousAlerts = $true }
+            $excel.DisplayAlerts = $false
+            try { $excel.AskToUpdateLinks = $false } catch { }
+            try { $excel.AutomationSecurity = 3 } catch { }
+            $opened = $null
+            $lastError = 'Ouverture impossible.'
+            foreach ($candidate in @(Get-LiaisonOpenCandidates $Url)) {
+                try {
+                    $opened = $excel.Workbooks.Open($candidate, 0, $true)
+                    break
+                }
+                catch {
+                    $lastError = $_.Exception.Message
+                }
+            }
+            if ($null -eq $opened) {
+                throw $lastError
+            }
+            $workbook = $opened
+            $sheet = $null
+            foreach ($candidate in @($workbook.Worksheets)) {
+                if ([string]$candidate.Name -eq 'Q & A') {
+                    $sheet = $candidate
+                    break
+                }
+            }
+            if ($null -eq $sheet) {
+                foreach ($candidate in @($workbook.Worksheets)) {
+                    if ([string]$candidate.Name.Trim().Equals('Q & A', [System.StringComparison]::OrdinalIgnoreCase)) {
+                        $sheet = $candidate
+                        break
+                    }
+                }
+            }
+            if ($null -eq $sheet) {
+                throw 'Feuille Q & A introuvable.'
+            }
+            if ($started) {
+                try { [void]$sheet.Activate() } catch { }
+            }
+            $lastRow = 1
+            foreach ($column in @(2, 9, 18)) {
+                try {
+                    $found = [int]$sheet.Cells.Item($sheet.Rows.Count, [int]$column).End(-4162).Row
+                    if ($found -gt $lastRow) { $lastRow = $found }
+                }
+                catch { }
+            }
+            if ($lastRow -gt 20000) { $lastRow = 20000 }
+            if ($lastRow -lt 1) { $lastRow = 1 }
+            $orders = @(Get-LiaisonColumnText -Worksheet $sheet -Column 2 -StartRow 1 -EndRow $lastRow)
+            $problems = @(Get-LiaisonColumnText -Worksheet $sheet -Column 9 -StartRow 1 -EndRow $lastRow)
+            $solutions = @(Get-LiaisonColumnText -Worksheet $sheet -Column 18 -StartRow 1 -EndRow $lastRow)
+            $useful = 0
+            $probe = $orders.Count
+            if ($problems.Count -gt $probe) { $probe = $problems.Count }
+            if ($solutions.Count -gt $probe) { $probe = $solutions.Count }
+            for ($probeIndex = 0; $probeIndex -lt $probe; $probeIndex++) {
+                $probeProblem = $(if ($probeIndex -lt $problems.Count) { [string]$problems[$probeIndex] } else { '' })
+                $probeSolution = $(if ($probeIndex -lt $solutions.Count) { [string]$solutions[$probeIndex] } else { '' })
+                if (-not [string]::IsNullOrWhiteSpace($probeProblem) -or -not [string]::IsNullOrWhiteSpace($probeSolution)) {
+                    $useful++
+                }
+            }
+            if ($useful -lt 2) {
+                try { [void]$sheet.Activate() } catch { }
+                $lastRow = 1
+                $blank = 0
+                $start = 1
+                $stop = $false
+                while ($start -le 20000 -and -not $stop) {
+                    $end = [Math]::Min($start + 249, 20000)
+                    $blockOrders = @(Get-LiaisonColumnText -Worksheet $sheet -Column 2 -StartRow $start -EndRow $end)
+                    $blockProblems = @(Get-LiaisonColumnText -Worksheet $sheet -Column 9 -StartRow $start -EndRow $end)
+                    $blockSolutions = @(Get-LiaisonColumnText -Worksheet $sheet -Column 18 -StartRow $start -EndRow $end)
+                    $blockCount = $blockOrders.Count
+                    if ($blockProblems.Count -gt $blockCount) { $blockCount = $blockProblems.Count }
+                    if ($blockSolutions.Count -gt $blockCount) { $blockCount = $blockSolutions.Count }
+                    for ($blockIndex = 0; $blockIndex -lt $blockCount; $blockIndex++) {
+                        $blockProblem = $(if ($blockIndex -lt $blockProblems.Count) { [string]$blockProblems[$blockIndex] } else { '' })
+                        $blockSolution = $(if ($blockIndex -lt $blockSolutions.Count) { [string]$blockSolutions[$blockIndex] } else { '' })
+                        $blockOrder = $(if ($blockIndex -lt $blockOrders.Count) { [string]$blockOrders[$blockIndex] } else { '' })
+                        if (-not [string]::IsNullOrWhiteSpace($blockProblem) -or -not [string]::IsNullOrWhiteSpace($blockSolution) -or -not [string]::IsNullOrWhiteSpace($blockOrder)) {
+                            $lastRow = $start + $blockIndex
+                            $blank = 0
+                        }
+                        else {
+                            $blank++
+                            if ($blank -ge 40) { $stop = $true; break }
+                        }
+                    }
+                    if ($stop) { break }
+                    $start = $end + 1
+                }
+                if ($lastRow -lt 1) { $lastRow = 1 }
+                if ($lastRow -gt 20000) { $lastRow = 20000 }
+                $orders = @(Get-LiaisonColumnText -Worksheet $sheet -Column 2 -StartRow 1 -EndRow $lastRow)
+                $problems = @(Get-LiaisonColumnText -Worksheet $sheet -Column 9 -StartRow 1 -EndRow $lastRow)
+                $solutions = @(Get-LiaisonColumnText -Worksheet $sheet -Column 18 -StartRow 1 -EndRow $lastRow)
+            }
+            $rows = New-Object System.Collections.Generic.List[object]
+            $limit = $orders.Count
+            for ($i = 0; $i -lt $limit; $i++) {
+                [void]$rows.Add([pscustomobject]@{
+                    Numero = [string]$orders[$i]
+                    Probleme = $(if ($i -lt $problems.Count) { [string]$problems[$i] } else { '' })
+                    Solution = $(if ($i -lt $solutions.Count) { [string]$solutions[$i] } else { '' })
+                })
+            }
+            return ($rows.ToArray() | ConvertTo-Json -Compress -Depth 3)
+        }
+        catch {
+            $retryMessage = [string]$_.Exception.Message
+            if ($null -ne $workbook) {
+                try { $workbook.Close($false) | Out-Null } catch { }
+                $workbook = $null
+            }
+            if (-not (Test-LiaisonRetry $retryMessage) -or $attempt -ge 5) { throw }
+            Start-Sleep -Milliseconds (400 * $attempt)
+        }
+        }
+        }
+        finally {
+            if ($null -ne $workbook) {
+                try { $workbook.Close($false) | Out-Null } catch { }
+                if ($started) {
+                    try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($workbook) } catch { }
+                }
+                $workbook = $null
+            }
+            if ($null -ne $excel) {
+                try { $excel.DisplayAlerts = $previousAlerts } catch { }
+                if ($started) {
+                    try { $excel.Quit() } catch { }
+                    try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($excel) } catch { }
+                    [GC]::Collect()
+                    [GC]::WaitForPendingFinalizers()
+                }
+                $excel = $null
+            }
+        }
+    }
+
+    $session = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+    $runspace = [runspacefactory]::CreateRunspace($session)
+    $runspace.ApartmentState = 'STA'
+    $runspace.Open()
+    $powershell = [powershell]::Create()
+    try {
+        $powershell.Runspace = $runspace
+        [void]$powershell.AddScript($reader).AddArgument($path)
+        $handle = $powershell.BeginInvoke()
+        if (-not $handle.AsyncWaitHandle.WaitOne(180000)) {
+            try { $powershell.Stop() } catch { }
+            Write-PlaniLog -Text 'AVERTISSEMENT : délai dépassé (180 s) pendant l''ouverture du tableau de liaison.' -ColorName 'Gold'
+            return (New-PlaniLiaisonResult -Open $map -Items $items)
+        }
+        $output = @($powershell.EndInvoke($handle))
+        $json = ''
+        if ($output.Count -gt 0 -and $null -ne $output[0]) {
+            $json = [string]$output[0]
+        }
+        if ($powershell.HadErrors -and [string]::IsNullOrWhiteSpace($json)) {
+            $detail = @($powershell.Streams.Error | ForEach-Object { $_.Exception.Message }) -join ' '
+            if ([string]::IsNullOrWhiteSpace($detail)) { $detail = 'Lecture Excel interrompue.' }
+            throw $detail
+        }
+        if ([string]::IsNullOrWhiteSpace($json) -or $json -eq 'null') {
+            $json = '[]'
+        }
+        foreach ($row in @(ConvertFrom-Json $json)) {
+            if ($null -eq $row) { continue }
+            $problem = ([string]$row.Probleme).Trim()
+            $solution = ([string]$row.Solution).Trim()
+            if ([string]::IsNullOrWhiteSpace($problem) -and [string]::IsNullOrWhiteSpace($solution)) {
+                continue
+            }
+            $key = ConvertTo-PlaniCommandeKey ([string]$row.Numero)
+            if ([string]::IsNullOrWhiteSpace($key)) { continue }
+            if (-not $items.ContainsKey($key)) {
+                $items[$key] = New-Object System.Collections.Generic.List[object]
+            }
+            [void]$items[$key].Add([pscustomobject]@{
+                Numero   = ([string]$row.Numero).Trim()
+                Probleme = $problem
+                Solution = $solution
+            })
+            if (-not [string]::IsNullOrWhiteSpace($problem) -and [string]::IsNullOrWhiteSpace($solution)) {
+                $map[$key] = $true
+            }
+        }
+    }
+    catch {
+        Clear-PlaniPendingUiError
+        Write-PlaniLog -Text ('AVERTISSEMENT : tableau de liaison illisible : ' + $_.Exception.Message) -ColorName 'Gold'
+        return (New-PlaniLiaisonResult -Open @{} -Items @{})
+    }
+    finally {
+        try { $powershell.Dispose() } catch { }
+        try { $runspace.Close() } catch { }
+        try { $runspace.Dispose() } catch { }
+        Clear-PlaniPendingUiError
+    }
+
+    $itemCount = 0
+    foreach ($itemKey in @($items.Keys)) {
+        $itemCount += $items[$itemKey].Count
+    }
+    Write-PlaniLog -Text ('Point Q & A : ' + $itemCount + ', dont ' + $map.Count + ' ouvert(s)') -ColorName 'Green'
+    return (New-PlaniLiaisonResult -Open $map -Items $items)
+}
+
+function New-PlaniLiaisonResult {
+    param($Open, $Items)
+
+    if ($null -eq $Open) { $Open = @{} }
+    if ($null -eq $Items) { $Items = @{} }
+    return [pscustomobject]@{
+        Open = $Open
+        Items = $Items
+    }
+}
+
+function Write-PlaniPointQaDetails {
+    param($Items, $Open, $Lignes, $CommandeParVp)
+
+    Clear-PlaniPendingUiError
+    if ($null -eq $Items -or $Items.Count -eq 0) { return }
+    $present = @{}
+    foreach ($ligne in @($Lignes)) {
+        if ($null -eq $ligne -or -not $ligne.Ready) { continue }
+        $tableRows = @($ligne.Rows)
+        for ($rowIndex = 1; $rowIndex -lt $tableRows.Count; $rowIndex++) {
+            $tableRow = @($tableRows[$rowIndex])
+            $vp = ''
+            if ($tableRow.Count -gt 2) { $vp = [string]$tableRow[2] }
+            if ([string]::IsNullOrWhiteSpace($vp) -or $null -eq $CommandeParVp -or -not $CommandeParVp.ContainsKey($vp)) { continue }
+            foreach ($bit in ([string]$CommandeParVp[$vp]).Split(',')) {
+                $presentKey = ConvertTo-PlaniCommandeKey $bit
+                if (-not [string]::IsNullOrWhiteSpace($presentKey)) { $present[$presentKey] = $true }
+            }
+        }
+    }
+    if ($null -eq $Items -or $Items.Count -eq 0) { return }
+    foreach ($key in @($Items.Keys | Sort-Object)) {
+        foreach ($item in @($Items[$key])) {
+            if ($null -eq $item) { continue }
+            $shown = ([string]$item.Numero).Trim()
+            if ([string]::IsNullOrWhiteSpace($shown)) { $shown = [string]$key }
+            $problem = (([string]$item.Probleme) -replace '\s+', ' ').Trim()
+            $solution = (([string]$item.Solution) -replace '\s+', ' ').Trim()
+            if ($problem.Length -gt 90) { $problem = $problem.Substring(0, 90).Trim() + '...' }
+            if ($solution.Length -gt 90) { $solution = $solution.Substring(0, 90).Trim() + '...' }
+            if ([string]::IsNullOrWhiteSpace($problem)) { $problem = '(probleme vide)' }
+            if ([string]::IsNullOrWhiteSpace($solution)) { $solution = 'sans solution' }
+            $place = 'absent du tableau du jour'
+            $color = 'Gold'
+            if ($present.ContainsKey([string]$key)) {
+                $place = 'dans le tableau, sous les PowerPoint'
+                $color = 'Black'
+            }
+            $flag = ''
+            if (-not [string]::IsNullOrWhiteSpace([string]$item.Probleme) -and [string]::IsNullOrWhiteSpace([string]$item.Solution)) {
+                $flag = ' | ouvert, ligne rouge'
+            }
+            Write-PlaniLog -Text ('  ' + $shown + ' | ' + $problem + ' | ' + $solution + $flag + ' | ' + $place) -ColorName $color
+        }
+    }
 }
 
 function Invoke-PlaniMaj {
@@ -2120,7 +2687,18 @@ function Invoke-PlaniMaj {
         $commandeParVp = Get-PlaniCommandeIndex -DataDir $dataDir
         Write-PlaniLog -Text ('Index commandes : ' + $commandeParVp.Count + ' VP') -ColorName 'Green'
         $suiveurParCommande = Get-PlaniSuiveurIndex -DataDir $dataDir
-        Write-PlaniLog -Text ('Suiveurs de marché : ' + $suiveurParCommande.Count) -ColorName 'Green'
+        $suiveurCount = 0
+        $raCount = 0
+        $assistantCount = 0
+        foreach ($pilotageKey in @($suiveurParCommande.Keys)) {
+            $pilotageHit = $suiveurParCommande[$pilotageKey]
+            if (-not [string]::IsNullOrWhiteSpace([string]$pilotageHit.Suiveur)) { $suiveurCount++ }
+            if (-not [string]::IsNullOrWhiteSpace([string]$pilotageHit.RaBe)) { $raCount++ }
+            if (-not [string]::IsNullOrWhiteSpace([string]$pilotageHit.Assistant)) { $assistantCount++ }
+        }
+        Write-PlaniLog -Text ('Suiveurs de marché : ' + $suiveurCount) -ColorName 'Green'
+        Write-PlaniLog -Text ('RA BE : ' + $raCount) -ColorName 'Green'
+        Write-PlaniLog -Text ('Assistant BE : ' + $assistantCount) -ColorName 'Green'
         $modeles = @(Get-PlaniModeles -DataDir $dataDir)
         Write-PlaniLog -Text ('Modeles : ' + @($modeles).Count)
         $pathPosteMap = Get-PlaniPathPosteMap -DataDir $dataDir
@@ -2181,8 +2759,22 @@ function Invoke-PlaniMaj {
             Remove-Item -LiteralPath $legacyCsv -Force
             Write-PlaniLog -Text 'Ancien Traction.csv retire'
         }
+        Write-PlaniLog -Text 'Lecture des points Q & A...'
+        $liaison = New-PlaniLiaisonResult -Open @{} -Items @{}
+        try {
+            $liaison = Get-PlaniOpenCommandes -Config $config
+            if ($null -eq $liaison) { $liaison = New-PlaniLiaisonResult -Open @{} -Items @{} }
+            $openCommandes = $liaison.Open
+            Write-PlaniPointQaDetails -Items $liaison.Items -Open $openCommandes -Lignes $lignes -CommandeParVp $commandeParVp
+        }
+        catch {
+            Clear-PlaniPendingUiError
+            Write-PlaniLog -Text ('AVERTISSEMENT : points Q & A non affiches : ' + $_.Exception.Message) -ColorName 'Gold'
+            $liaison = New-PlaniLiaisonResult -Open @{} -Items @{}
+            $openCommandes = $liaison.Open
+        }
         Write-PlaniLog -Text 'Ecriture du HTML...'
-        $html = New-PlaniProdHtml -CommandeParVp $commandeParVp -SuiveurParCommande $suiveurParCommande -Modeles $modeles -Lignes $lignes -Day $day
+        $html = New-PlaniProdHtml -CommandeParVp $commandeParVp -SuiveurParCommande $suiveurParCommande -Modeles $modeles -Lignes $lignes -Day $day -OpenCommandes $openCommandes -LiaisonItems $liaison.Items
         $utf8 = New-Object System.Text.UTF8Encoding $true
         [System.IO.File]::WriteAllText($outputFile, $html, $utf8)
         Write-PlaniLog -Text ('Plani_prod.html ecrit : ' + $outputFile) -ColorName 'Green'

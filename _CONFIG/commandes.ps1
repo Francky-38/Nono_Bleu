@@ -9,7 +9,7 @@ $Config = @{
     RootFolder      = "C:\Users\franc\Projects\__Exemple d'arbo_pour Nono_bleu\Exemple Marche sur serveur\SUIVI MARCHE BUS"
     RootFolderLarge = "C:\Users\franc\Projects\__Exemple d'arbo_pour Nono_bleu\Exemple Marche sur serveur\SUIVI RESEAUX"
     MethodeFolder   = "C:\Users\franc\Projects\__Exemple d'arbo_pour Nono_bleu\Exemple Marche sur serveur\AIDE BUS"
-    PilotagePath     = ''
+    PilotagePath     = 'https://ivecogroup.sharepoint.com/sites/INDICATEURSPilotages/Documents partages/Rédacteurs technique/SAISIE_Pilotages.xlsm'
     ExportClientPath = 'C:\Users\franc\Projects\__Test\ExportClient.csv'
     ZipPath          = (Join-Path $ProjectsRoot '_DATA\commandes-db.zip')
 }
