@@ -220,3 +220,5 @@ V219 - Drainer : archive commandes ecrite commande par commande, pilotage relu p
 V220 - Plani : Q & A relance si Excel est occupe, le HTML est ecrit quand meme
 V221 - Drainer : champ Traite OUI si un pptx est dans Poste 9 prepa jumbo
 V222 - Suivi : coche Traite Methodes dans les similitudes, meme modele coche par defaut
+V223 - Suivi : RA BE, Assistant BE et suiveur de marche dans le detail commande
+V224 - Plani : detail sans poste ni heure, ordre VAN commande marche modele

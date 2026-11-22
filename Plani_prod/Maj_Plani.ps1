@@ -2175,18 +2175,13 @@ $($panels.ToString())
     vider(zone);
     var box = document.createElement('div');
     box.className = 'fiche';
+    champ(box, 'VAN', texte(row.children[0]));
     champ(box, 'Commande', texte(row.children[2]));
+    champ(box, 'Marché', texte(row.children[1]));
+    champ(box, 'Modèle', texte(row.children[3]));
     champ(box, 'Suiveur de marché', row.getAttribute('data-suiveur'));
     champ(box, 'RA BE', row.getAttribute('data-rabe'));
     champ(box, 'Assistant BE', row.getAttribute('data-assistant'));
-    champ(box, 'VAN', texte(row.children[0]));
-    champ(box, 'Marché', texte(row.children[1]));
-    champ(box, 'Modèle', texte(row.children[3]));
-    if (index >= 5) {
-      var heads = tableDe(cell).querySelectorAll('thead th');
-      champ(box, 'Poste', heads[index] ? texte(heads[index]) : '');
-      champ(box, 'Heure', texte(cell));
-    }
     zone.appendChild(box);
     var data = rapports[cell.getAttribute('data-rapport')];
     if (!data || !data.dossiers || !data.dossiers.length) {

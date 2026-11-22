@@ -3478,6 +3478,9 @@ function Format-CommandeDetailText {
     $traite = Get-CommandeTextProperty -Commande $Commande -Name 'Traité'
     if ([string]::IsNullOrWhiteSpace($traite)) { $traite = 'NON' }
     [void]$lines.Add("Traité : $traite")
+    [void]$lines.Add("RA BE : $(Get-CommandeTextProperty -Commande $Commande -Name 'RaBe')")
+    [void]$lines.Add("Assistant BE : $(Get-CommandeTextProperty -Commande $Commande -Name 'AssistantBe')")
+    [void]$lines.Add("Suiveur de marché : $(Get-CommandeTextProperty -Commande $Commande -Name 'SuiveurMarche')")
     foreach ($pathLine in @(Format-CommandePathLinkLines -Commande $Commande -ShowPath)) {
         [void]$lines.Add($pathLine)
     }
