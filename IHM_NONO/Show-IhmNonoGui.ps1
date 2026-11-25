@@ -510,7 +510,7 @@ function New-IhmColoredButtonState {
     return @{
         Entry             = $Entry
         Process           = $null
-        IdleBackColor     = [System.Drawing.Color]::White
+        IdleBackColor     = [System.Drawing.Color]::FromArgb(244, 244, 244)
         IdleBorderColor   = [System.Drawing.Color]::FromArgb(120, 160, 130)
         ActiveBackColor   = [System.Drawing.Color]::Gold
         ActiveBorderColor = [System.Drawing.Color]::FromArgb(184, 134, 11)
@@ -613,7 +613,7 @@ function New-IhmNonoToolButton {
         $button.BackColor = [System.Drawing.Color]::Gainsboro
     }
     else {
-        $button.BackColor = [System.Drawing.Color]::White
+        $button.BackColor = [System.Drawing.Color]::FromArgb(244, 244, 244)
         $button.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(120, 160, 130)
         if (Test-IhmToggleLaunchKind -Entry $Entry) {
             $button.Tag = New-IhmColoredButtonState -Entry $Entry
@@ -933,7 +933,7 @@ if ($footerEntries.Count -gt 0) {
         $planiOpen.Size = New-Object System.Drawing.Size($iconSize, $planiButton.Height)
         $planiOpen.FlatStyle = 'Flat'
         $planiOpen.UseVisualStyleBackColor = $false
-        $planiOpen.BackColor = $form.BackColor
+        $planiOpen.BackColor = [System.Drawing.Color]::FromArgb(244, 244, 244)
         $planiOpen.FlatAppearance.BorderSize = 0
         $planiOpen.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(235, 235, 235)
         $planiOpen.FlatAppearance.MouseDownBackColor = [System.Drawing.Color]::FromArgb(220, 220, 220)
@@ -943,7 +943,7 @@ if ($footerEntries.Count -gt 0) {
             $loadedIcon = [System.Drawing.Image]::FromFile($planiIconPath)
             $flatIcon = New-Object System.Drawing.Bitmap($loadedIcon.Width, $loadedIcon.Height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
             $iconGraphics = [System.Drawing.Graphics]::FromImage($flatIcon)
-            $iconGraphics.Clear($form.BackColor)
+            $iconGraphics.Clear([System.Drawing.Color]::FromArgb(244, 244, 244))
             $iconGraphics.DrawImage($loadedIcon, 0, 0, $flatIcon.Width, $flatIcon.Height)
             $iconGraphics.Dispose()
             $loadedIcon.Dispose()

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -189,7 +189,7 @@ $soptComplementCheckbox.Location = New-Object System.Drawing.Point(130, 18)
 [void]$stepsGroup.Controls.Add($soptComplementCheckbox)
 
 $infoLabel = New-Object System.Windows.Forms.Label
-$infoLabel.Text = 'Fusion V1 (+ V1 (2)). Clean-Fic : doublons 1,2,3,4,5,7,9,10,12 (col.20 differente puis somme col.14). Colonne 20 = col.1 + "_" + col.2. Colonne 21 = SOPT.zip (cycle col. 5) : derniere version avec date <= aujourd''hui, sinon date future, sinon dernier indice.'
+$infoLabel.Text = 'Fusion V1 (+ V1 (2)). Clean-Fic : doublons 1,2,3,4,5,7,9,10,12 (col.20 differente, puis sommes col.14 separees : positives et negatives). Colonne 20 = col.1 + "_" + col.2. Colonne 21 = SOPT.zip (cycle col. 5) : derniere version avec date <= aujourd''hui, sinon date future, sinon dernier indice.'
 $infoLabel.AutoSize = $false
 $infoLabel.Width = 720
 $infoLabel.Height = 52
@@ -225,7 +225,7 @@ $script:AppToolTip.AutoPopDelay = 8000
 $script:AppToolTip.InitialDelay = 200
 $script:AppToolTip.SetToolTip($logoBox, 'Réalisé par Franck Ginhoux')
 $script:AppToolTip.SetToolTip($stepsGroup, 'Étapes optionnelles du traitement.')
-$script:AppToolTip.SetToolTip($cleanFicCheckbox, '1) Doublons 1,2,3,4,5,7,9,10,12 avec col.20 differente : une ligne. 2) Vide col.20. 3) Doublons restants : une ligne, somme col.14.')
+$script:AppToolTip.SetToolTip($cleanFicCheckbox, '1) Doublons 1,2,3,4,5,7,9,10,12 avec col.20 differente : une ligne. 2) Vide col.20. 3) Doublons restants : somme des Qt positives a part, somme des Qt negatives a part.')
 $script:AppToolTip.SetToolTip($soptComplementCheckbox, 'Si coché : colonne 21 depuis SOPT.zip. Priorité : dernière version dont la date d''application est <= aujourd''hui. Sinon la date future la plus proche, sinon le dernier indice, sinon la SOP sans date ni indice.')
 $script:AppToolTip.SetToolTip($v1bBox, 'Optionnel. Si renseigné, les deux fichiers V1 sont concaténés (en-tête du premier uniquement).')
 
@@ -352,4 +352,7 @@ $runButton.Add_Click({ Invoke-GuiCompil -PreviewOnly $false })
 Write-LogEntry -LogBox $logBox -Text 'Sélectionnez V1 (1 ou 2 fichiers) et la sortie (.xlsx). Colonne 21 via _DATA\SOPT.zip.' -Color ([System.Drawing.Color]::Gray)
 
 Set-NonoGuiChromeLook -Form $form
+$runButton.UseVisualStyleBackColor = $false
+$runButton.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
+$runButton.FlatStyle = 'Standard'
 [void]$form.ShowDialog()

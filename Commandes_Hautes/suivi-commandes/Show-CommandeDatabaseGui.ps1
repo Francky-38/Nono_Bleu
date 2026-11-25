@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -24,8 +24,8 @@ $form.Text = 'suivi-commandes'
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'Sizable'
 $form.MaximizeBox = $true
-$form.MinimumSize = New-Object System.Drawing.Size(980, 700)
-$form.ClientSize = New-Object System.Drawing.Size(980, 880)
+$form.MinimumSize = New-Object System.Drawing.Size(800, 525)
+$form.ClientSize = New-Object System.Drawing.Size(784, 660)
 $form.UseWaitCursor = $true
 $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
 
@@ -456,7 +456,9 @@ function Schedule-CommandeCompareViewReset {
 function New-CommandeCompareResultBox {
     param(
         [Parameter(Mandatory = $true)]
-        [string]$HeaderText
+        [string]$HeaderText,
+
+        [switch]$Compact
     )
 
     $columnPanel = New-Object System.Windows.Forms.Panel
@@ -466,15 +468,26 @@ function New-CommandeCompareResultBox {
     $headerLabel.Text = $HeaderText
     $headerLabel.Dock = 'Top'
     $headerLabel.AutoSize = $false
-    $headerLabel.Height = 32
-    $headerLabel.Padding = New-Object System.Windows.Forms.Padding(6, 6, 6, 4)
+    if ($Compact) {
+        $headerLabel.Height = 22
+        $headerLabel.Padding = New-Object System.Windows.Forms.Padding(4, 1, 4, 0)
+    }
+    else {
+        $headerLabel.Height = 32
+        $headerLabel.Padding = New-Object System.Windows.Forms.Padding(6, 6, 6, 4)
+    }
     $headerLabel.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
     $headerLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
     $headerLabel.AutoEllipsis = $true
 
     $contentPanel = New-Object System.Windows.Forms.Panel
     $contentPanel.Dock = 'Fill'
-    $contentPanel.Padding = New-Object System.Windows.Forms.Padding(6, 6, 6, 4)
+    if ($Compact) {
+        $contentPanel.Padding = New-Object System.Windows.Forms.Padding(4, 2, 4, 2)
+    }
+    else {
+        $contentPanel.Padding = New-Object System.Windows.Forms.Padding(6, 6, 6, 4)
+    }
     $contentPanel.BackColor = [System.Drawing.SystemColors]::Window
     $contentPanel.BorderStyle = 'FixedSingle'
 
@@ -520,6 +533,14 @@ function Set-CommandeGuiButtonLook {
             Set-CommandeGuiButtonLook -Parent $control
         }
     }
+}
+
+function Set-CommandeActionButtonLook {
+    param([System.Windows.Forms.Button]$Button)
+
+    $Button.UseVisualStyleBackColor = $false
+    $Button.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
+    $Button.FlatStyle = 'Standard'
 }
 
 function Set-CommandeGuiTabLook {
@@ -687,20 +708,20 @@ function Set-CommandeDetailView {
 function New-CommandeComposantSearchTabPage {
     $tabPage = New-Object System.Windows.Forms.TabPage
     $tabPage.Text = 'Recherche FLF/FT'
-    $tabPage.Padding = New-Object System.Windows.Forms.Padding(8, 16, 8, 8)
+    $tabPage.Padding = New-Object System.Windows.Forms.Padding(8, 4, 8, 4)
 
     $inputPanel = New-Object System.Windows.Forms.Panel
     $inputPanel.Dock = 'Top'
-    $inputPanel.Height = 104
+    $inputPanel.Height = 54
 
-    $flfBox = Add-LabeledControl -Parent $inputPanel -LabelText 'FLF :' -Top 8 -LabelLeft 4 -LabelWidth 40 -ControlLeft 48 -BuildControl {
+    $flfBox = Add-LabeledControl -Parent $inputPanel -LabelText 'FLF :' -Top 2 -LabelLeft 4 -LabelWidth 40 -ControlLeft 48 -BuildControl {
         $textBox = New-Object System.Windows.Forms.TextBox
         $textBox.Width = 280
         $textBox.Text = [string]$script:CommandeDefaults.Flf
         $textBox
     }
 
-    $ftBox = Add-LabeledControl -Parent $inputPanel -LabelText 'FT :' -Top 8 -LabelLeft 340 -LabelWidth 30 -ControlLeft 374 -BuildControl {
+    $ftBox = Add-LabeledControl -Parent $inputPanel -LabelText 'FT :' -Top 2 -LabelLeft 340 -LabelWidth 30 -ControlLeft 374 -BuildControl {
         $textBox = New-Object System.Windows.Forms.TextBox
         $textBox.Width = 180
         $textBox.Text = [string]$script:CommandeDefaults.Ft
@@ -709,20 +730,20 @@ function New-CommandeComposantSearchTabPage {
 
     $searchComposantButton = New-Object System.Windows.Forms.Button
     $searchComposantButton.Text = 'Rechercher'
-    $searchComposantButton.Location = New-Object System.Drawing.Point(568, 8)
-    $searchComposantButton.Size = New-Object System.Drawing.Size(90, 27)
+    $searchComposantButton.Location = New-Object System.Drawing.Point(634, 2)
+    $searchComposantButton.Size = New-Object System.Drawing.Size(100, 27)
     [void]$inputPanel.Controls.Add($searchComposantButton)
 
     $searchHintLabel = New-Object System.Windows.Forms.Label
     $searchHintLabel.Text = 'Saisir une ou plusieurs FLF et/ou FT séparées par ;. Une commande est retenue seulement si elle contient toutes les valeurs saisies.'
     $searchHintLabel.AutoSize = $false
-    $searchHintLabel.Width = 720
-    $searchHintLabel.Height = 36
-    $searchHintLabel.Location = New-Object System.Drawing.Point(16, 38)
+    $searchHintLabel.Width = 752
+    $searchHintLabel.Height = 20
+    $searchHintLabel.Location = New-Object System.Drawing.Point(4, 32)
     $searchHintLabel.ForeColor = [System.Drawing.Color]::DimGray
     [void]$inputPanel.Controls.Add($searchHintLabel)
 
-    $resultView = New-CommandeCompareResultBox -HeaderText 'Résultats'
+    $resultView = New-CommandeCompareResultBox -HeaderText 'Résultats' -Compact
     [void]$tabPage.Controls.Add($resultView.ColumnPanel)
     [void]$tabPage.Controls.Add($inputPanel)
 
@@ -733,6 +754,7 @@ function New-CommandeComposantSearchTabPage {
         FlfBox        = $flfBox
         FtBox         = $ftBox
         SearchButton  = $searchComposantButton
+        HintLabel     = $searchHintLabel
         ResultHeader  = $resultView.Header
         ResultBox     = $resultView.ResultBox
     }
@@ -741,20 +763,20 @@ function New-CommandeComposantSearchTabPage {
 function New-CommandeSimilarityTabPage {
     $tabPage = New-Object System.Windows.Forms.TabPage
     $tabPage.Text = 'Meilleures similitudes'
-    $tabPage.Padding = New-Object System.Windows.Forms.Padding(8, 16, 8, 8)
+    $tabPage.Padding = New-Object System.Windows.Forms.Padding(8, 4, 8, 4)
 
     $inputPanel = New-Object System.Windows.Forms.Panel
     $inputPanel.Dock = 'Top'
-    $inputPanel.Height = 128
+    $inputPanel.Height = 94
 
-    $commandeBox = Add-LabeledControl -Parent $inputPanel -LabelText 'Commande :' -Top 8 -LabelLeft 4 -LabelWidth 72 -ControlLeft 76 -BuildControl {
+    $commandeBox = Add-LabeledControl -Parent $inputPanel -LabelText 'Commande :' -Top 2 -LabelLeft 4 -LabelWidth 72 -ControlLeft 76 -BuildControl {
         $textBox = New-Object System.Windows.Forms.TextBox
         $textBox.Width = 128
         $textBox.Text = [string]$script:CommandeDefaults.SimilarityCommande
         $textBox
     }
 
-    $countBox = Add-LabeledControl -Parent $inputPanel -LabelText 'Nb :' -Top 8 -LabelLeft 210 -LabelWidth 28 -ControlLeft 238 -BuildControl {
+    $countBox = Add-LabeledControl -Parent $inputPanel -LabelText 'Nb :' -Top 2 -LabelLeft 208 -LabelWidth 24 -ControlLeft 232 -BuildControl {
         $numeric = New-Object System.Windows.Forms.NumericUpDown
         $numeric.Minimum = 1
         $numeric.Maximum = 50
@@ -765,61 +787,61 @@ function New-CommandeSimilarityTabPage {
 
     $searchButton = New-Object System.Windows.Forms.Button
     $searchButton.Text = 'Rechercher'
-    $searchButton.Location = New-Object System.Drawing.Point(286, 8)
-    $searchButton.Size = New-Object System.Drawing.Size(82, 27)
+    $searchButton.Location = New-Object System.Drawing.Point(634, 2)
+    $searchButton.Size = New-Object System.Drawing.Size(100, 27)
     [void]$inputPanel.Controls.Add($searchButton)
 
     $sameModeleBox = New-Object System.Windows.Forms.CheckBox
     $sameModeleBox.Text = 'Même modèle'
     $sameModeleBox.AutoSize = $true
-    $sameModeleBox.Location = New-Object System.Drawing.Point(376, 12)
+    $sameModeleBox.Location = New-Object System.Drawing.Point(282, 6)
     $sameModeleBox.Checked = [bool]$script:CommandeDefaults.SimilaritySameModele
     [void]$inputPanel.Controls.Add($sameModeleBox)
 
     $smallerVanBox = New-Object System.Windows.Forms.CheckBox
     $smallerVanBox.Text = 'N° VAN plus petit'
     $smallerVanBox.AutoSize = $true
-    $smallerVanBox.Location = New-Object System.Drawing.Point(490, 12)
+    $smallerVanBox.Location = New-Object System.Drawing.Point(385, 6)
     $smallerVanBox.Checked = [bool]$script:CommandeDefaults.SimilaritySmallerVan
     [void]$inputPanel.Controls.Add($smallerVanBox)
 
     $traiteMethodesBox = New-Object System.Windows.Forms.CheckBox
     $traiteMethodesBox.Text = 'Traité Méthodes'
     $traiteMethodesBox.AutoSize = $true
-    $traiteMethodesBox.Location = New-Object System.Drawing.Point(640, 12)
+    $traiteMethodesBox.Location = New-Object System.Drawing.Point(504, 6)
     $traiteMethodesBox.Checked = [bool]$script:CommandeDefaults.SimilarityTraiteMethodes
     [void]$inputPanel.Controls.Add($traiteMethodesBox)
 
     $modeLabel = New-Object System.Windows.Forms.Label
     $modeLabel.Text = 'Facteur :'
     $modeLabel.AutoSize = $true
-    $modeLabel.Location = New-Object System.Drawing.Point(4, 42)
+    $modeLabel.Location = New-Object System.Drawing.Point(4, 34)
     [void]$inputPanel.Controls.Add($modeLabel)
 
     $optCtRadio = New-Object System.Windows.Forms.RadioButton
     $optCtRadio.Text = 'OPT-CT'
     $optCtRadio.AutoSize = $true
     $optCtRadio.Checked = $true
-    $optCtRadio.Location = New-Object System.Drawing.Point(94, 40)
+    $optCtRadio.Location = New-Object System.Drawing.Point(94, 32)
     [void]$inputPanel.Controls.Add($optCtRadio)
 
     $flfRadio = New-Object System.Windows.Forms.RadioButton
     $flfRadio.Text = 'FLF'
     $flfRadio.AutoSize = $true
     $flfRadio.Checked = $false
-    $flfRadio.Location = New-Object System.Drawing.Point(184, 40)
+    $flfRadio.Location = New-Object System.Drawing.Point(184, 32)
     [void]$inputPanel.Controls.Add($flfRadio)
 
     $hintLabel = New-Object System.Windows.Forms.Label
     $hintLabel.Text = 'OPT-CT : facteur et rapport = commentaires + CT + OPT. FLF : facteur et rapport = FLF en plus/moins + quantit' + [char]233 + 's. M' + [char]234 + 'me mod' + [char]232 + 'le : limiter au m' + [char]234 + 'me mod' + [char]232 + 'le. N' + [char]176 + ' VAN plus petit : uniquement si le premier VAN est inf' + [char]233 + 'rieur ' + [char]224 + ' celui de la commande saisie. Trait' + [char]233 + ' M' + [char]233 + 'thodes : uniquement les commandes avec Trait' + [char]233 + ' = OUI.'
     $hintLabel.AutoSize = $false
-    $hintLabel.Width = 940
-    $hintLabel.Height = 48
-    $hintLabel.Location = New-Object System.Drawing.Point(4, 68)
+    $hintLabel.Width = 752
+    $hintLabel.Height = 40
+    $hintLabel.Location = New-Object System.Drawing.Point(4, 52)
     $hintLabel.ForeColor = [System.Drawing.Color]::DimGray
     [void]$inputPanel.Controls.Add($hintLabel)
 
-    $resultView = New-CommandeCompareResultBox -HeaderText 'Similitudes'
+    $resultView = New-CommandeCompareResultBox -HeaderText 'Similitudes' -Compact
     [void]$tabPage.Controls.Add($resultView.ColumnPanel)
     [void]$tabPage.Controls.Add($inputPanel)
 
@@ -835,6 +857,7 @@ function New-CommandeSimilarityTabPage {
         TraiteMethodesBox = $traiteMethodesBox
         OptCtRadio    = $optCtRadio
         FlfRadio      = $flfRadio
+        HintLabel     = $hintLabel
         ResultHeader  = $resultView.Header
         ResultBox     = $resultView.ResultBox
     }
@@ -843,41 +866,41 @@ function New-CommandeSimilarityTabPage {
 function New-CommandeExportTabPage {
     $tabPage = New-Object System.Windows.Forms.TabPage
     $tabPage.Text = 'Export données'
-    $tabPage.Padding = New-Object System.Windows.Forms.Padding(8, 16, 8, 8)
+    $tabPage.Padding = New-Object System.Windows.Forms.Padding(8, 4, 8, 4)
 
     $inputPanel = New-Object System.Windows.Forms.Panel
     $inputPanel.Dock = 'Top'
-    $inputPanel.Height = 120
+    $inputPanel.Height = 64
 
     $resumeRadio = New-Object System.Windows.Forms.RadioButton
     $resumeRadio.Text = 'Résumé : commande, affaire, VP, premier VAN, modèle'
     $resumeRadio.AutoSize = $true
-    $resumeRadio.Location = New-Object System.Drawing.Point(8, 8)
+    $resumeRadio.Location = New-Object System.Drawing.Point(8, 2)
     $resumeRadio.Checked = $true
     [void]$inputPanel.Controls.Add($resumeRadio)
 
     $resumeVanRadio = New-Object System.Windows.Forms.RadioButton
     $resumeVanRadio.Text = 'Résumé + VAN : une ligne par VAN (mêmes colonnes)'
     $resumeVanRadio.AutoSize = $true
-    $resumeVanRadio.Location = New-Object System.Drawing.Point(8, 32)
+    $resumeVanRadio.Location = New-Object System.Drawing.Point(8, 20)
     [void]$inputPanel.Controls.Add($resumeVanRadio)
 
     $exportButton = New-Object System.Windows.Forms.Button
     $exportButton.Text = 'Exporter...'
-    $exportButton.Location = New-Object System.Drawing.Point(8, 62)
-    $exportButton.Size = New-Object System.Drawing.Size(110, 27)
+    $exportButton.Location = New-Object System.Drawing.Point(634, 2)
+    $exportButton.Size = New-Object System.Drawing.Size(100, 27)
     [void]$inputPanel.Controls.Add($exportButton)
 
     $hintLabel = New-Object System.Windows.Forms.Label
     $hintLabel.Text = 'Le fichier CSV (séparateur ;) s''ouvre dans Excel. Le résumé + VAN duplique la ligne de commande pour chaque VAN.'
     $hintLabel.AutoSize = $false
-    $hintLabel.Width = 560
-    $hintLabel.Height = 36
-    $hintLabel.Location = New-Object System.Drawing.Point(130, 62)
+    $hintLabel.Width = 752
+    $hintLabel.Height = 20
+    $hintLabel.Location = New-Object System.Drawing.Point(4, 42)
     $hintLabel.ForeColor = [System.Drawing.Color]::DimGray
     [void]$inputPanel.Controls.Add($hintLabel)
 
-    $resultView = New-CommandeCompareResultBox -HeaderText 'Export'
+    $resultView = New-CommandeCompareResultBox -HeaderText 'Export' -Compact
     [void]$tabPage.Controls.Add($resultView.ColumnPanel)
     [void]$tabPage.Controls.Add($inputPanel)
 
@@ -888,6 +911,7 @@ function New-CommandeExportTabPage {
         ResumeRadio    = $resumeRadio
         ResumeVanRadio = $resumeVanRadio
         ExportButton   = $exportButton
+        HintLabel      = $hintLabel
         ResultHeader   = $resultView.Header
         ResultBox      = $resultView.ResultBox
     }
@@ -896,28 +920,28 @@ function New-CommandeExportTabPage {
 function New-CommandeCompareTabPage {
     $tabPage = New-Object System.Windows.Forms.TabPage
     $tabPage.Text = 'Comparer commandes'
-    $tabPage.Padding = New-Object System.Windows.Forms.Padding(8, 16, 8, 8)
+    $tabPage.Padding = New-Object System.Windows.Forms.Padding(8, 4, 8, 4)
 
     $inputPanel = New-Object System.Windows.Forms.Panel
     $inputPanel.Dock = 'Top'
-    $inputPanel.Height = 128
+    $inputPanel.Height = 82
 
     $compareLabelLeft = 4
     $compareLabelWidth = 86
-    $compareFieldWidth = 215
+    $compareFieldWidth = 211
     $compareFieldGap = 10
     $compareLeftControlLeft = $compareLabelLeft + $compareLabelWidth + 2
     $compareRightLabelLeft = $compareLeftControlLeft + $compareFieldWidth + $compareFieldGap
     $compareRightControlLeft = $compareRightLabelLeft + $compareLabelWidth + 2
     $compareButtonLeft = $compareRightControlLeft + $compareFieldWidth + $compareFieldGap
 
-    $compareLeftBox = Add-LabeledControl -Parent $inputPanel -LabelText 'Commande 1 :' -Top 8 -LabelLeft $compareLabelLeft -LabelWidth $compareLabelWidth -ControlLeft $compareLeftControlLeft -BuildControl {
+    $compareLeftBox = Add-LabeledControl -Parent $inputPanel -LabelText 'Commande 1 :' -Top 2 -LabelLeft $compareLabelLeft -LabelWidth $compareLabelWidth -ControlLeft $compareLeftControlLeft -BuildControl {
         $textBox = New-Object System.Windows.Forms.TextBox
         $textBox.Width = $compareFieldWidth
         $textBox
     }
 
-    $compareRightBox = Add-LabeledControl -Parent $inputPanel -LabelText 'Commande 2 :' -Top 8 -LabelLeft $compareRightLabelLeft -LabelWidth $compareLabelWidth -ControlLeft $compareRightControlLeft -BuildControl {
+    $compareRightBox = Add-LabeledControl -Parent $inputPanel -LabelText 'Commande 2 :' -Top 2 -LabelLeft $compareRightLabelLeft -LabelWidth $compareLabelWidth -ControlLeft $compareRightControlLeft -BuildControl {
         $textBox = New-Object System.Windows.Forms.TextBox
         $textBox.Width = $compareFieldWidth
         $textBox
@@ -928,36 +952,36 @@ function New-CommandeCompareTabPage {
 
     $compareButton = New-Object System.Windows.Forms.Button
     $compareButton.Text = 'Comparer'
-    $compareButton.Location = New-Object System.Drawing.Point($compareButtonLeft, 8)
-    $compareButton.Size = New-Object System.Drawing.Size(90, 27)
+    $compareButton.Location = New-Object System.Drawing.Point(634, 2)
+    $compareButton.Size = New-Object System.Drawing.Size(100, 27)
     [void]$inputPanel.Controls.Add($compareButton)
 
     $modeLabel = New-Object System.Windows.Forms.Label
     $modeLabel.Text = 'Facteur :'
     $modeLabel.AutoSize = $true
-    $modeLabel.Location = New-Object System.Drawing.Point($compareLabelLeft, 42)
+    $modeLabel.Location = New-Object System.Drawing.Point($compareLabelLeft, 34)
     [void]$inputPanel.Controls.Add($modeLabel)
 
     $optCtRadio = New-Object System.Windows.Forms.RadioButton
     $optCtRadio.Text = 'OPT-CT'
     $optCtRadio.AutoSize = $true
     $optCtRadio.Checked = $true
-    $optCtRadio.Location = New-Object System.Drawing.Point($compareLeftControlLeft, 40)
+    $optCtRadio.Location = New-Object System.Drawing.Point($compareLeftControlLeft, 32)
     [void]$inputPanel.Controls.Add($optCtRadio)
 
     $flfRadio = New-Object System.Windows.Forms.RadioButton
     $flfRadio.Text = 'FLF'
     $flfRadio.AutoSize = $true
     $flfRadio.Checked = $false
-    $flfRadio.Location = New-Object System.Drawing.Point(($compareLeftControlLeft + 90), 40)
+    $flfRadio.Location = New-Object System.Drawing.Point(($compareLeftControlLeft + 90), 32)
     [void]$inputPanel.Controls.Add($flfRadio)
 
     $compareHintLabel = New-Object System.Windows.Forms.Label
     $compareHintLabel.Text = 'OPT-CT : facteur = commentaires + CT + OPT. FLF : facteur = FLF en plus/moins + quantit' + [char]233 + 's diff' + [char]233 + 'rentes. Chaque colonne liste les ' + [char]233 + 'carts propres ' + [char]224 + ' la commande.'
     $compareHintLabel.AutoSize = $false
-    $compareHintLabel.Width = 720
-    $compareHintLabel.Height = 40
-    $compareHintLabel.Location = New-Object System.Drawing.Point(16, 68)
+    $compareHintLabel.Width = 752
+    $compareHintLabel.Height = 28
+    $compareHintLabel.Location = New-Object System.Drawing.Point(4, 52)
     $compareHintLabel.ForeColor = [System.Drawing.Color]::DimGray
     [void]$inputPanel.Controls.Add($compareHintLabel)
 
@@ -986,10 +1010,10 @@ function New-CommandeCompareTabPage {
         }
     })
 
-    $compareLeftView = New-CommandeCompareResultBox -HeaderText 'Commande 1'
+    $compareLeftView = New-CommandeCompareResultBox -HeaderText 'Commande 1' -Compact
     [void]$compareSplit.Panel1.Controls.Add($compareLeftView.ColumnPanel)
 
-    $compareRightView = New-CommandeCompareResultBox -HeaderText 'Commande 2'
+    $compareRightView = New-CommandeCompareResultBox -HeaderText 'Commande 2' -Compact
     [void]$compareSplit.Panel2.Controls.Add($compareRightView.ColumnPanel)
 
     return [PSCustomObject]@{
@@ -997,6 +1021,7 @@ function New-CommandeCompareTabPage {
         LeftBox         = $compareLeftBox
         RightBox        = $compareRightBox
         CompareButton   = $compareButton
+        HintLabel       = $compareHintLabel
         OptCtRadio      = $optCtRadio
         FlfRadio        = $flfRadio
         LeftHeader      = $compareLeftView.Header
@@ -1023,12 +1048,8 @@ $script:ReportLinkFont = $null
 
 $topPanel = New-Object System.Windows.Forms.Panel
 $topPanel.Dock = 'Top'
-$topPanel.Height = 360
+$topPanel.Height = 240
 $topPanel.Padding = New-Object System.Windows.Forms.Padding(0, 0, 0, 8)
-
-$topInputPanel = New-Object System.Windows.Forms.Panel
-$topInputPanel.Dock = 'Top'
-$topInputPanel.Height = 120
 
 $bottomTabControl = New-Object System.Windows.Forms.TabControl
 $bottomTabControl.Dock = 'Fill'
@@ -1047,59 +1068,6 @@ $exportTab = New-CommandeExportTabPage
 [void]$bottomTabControl.TabPages.Add($similarityTab.TabPage)
 [void]$bottomTabControl.TabPages.Add($composantSearchTab.TabPage)
 [void]$bottomTabControl.TabPages.Add($exportTab.TabPage)
-
-$zipBox = Add-LabeledControl -Parent $topInputPanel -LabelText 'Base (_DATA) :' -Top 12 -BuildControl {
-    $textBox = New-Object System.Windows.Forms.TextBox
-    $textBox.Width = 380
-    $textBox
-}
-
-$browseZipButton = New-Object System.Windows.Forms.Button
-$browseZipButton.Text = 'Parcourir...'
-$browseZipButton.Location = New-Object System.Drawing.Point(670, 12)
-$browseZipButton.Size = New-Object System.Drawing.Size(90, 27)
-[void]$topInputPanel.Controls.Add($browseZipButton)
-
-if (-not [string]::IsNullOrWhiteSpace($script:CommandeDefaults.ZipPath)) {
-    $zipBox.Text = $script:CommandeDefaults.ZipPath
-}
-else {
-    $zipBox.Text = Get-DefaultCommandeDataZipPath
-}
-
-$infoLabel = New-Object System.Windows.Forms.Label
-$infoLabel.Text = 'Consultation uniquement. Pour mettre à jour la base, lancez le robot Drainer (_ROBOTS\drainer) qui dépose commandes-db.zip dans Nono_bleu\_DATA.'
-$infoLabel.AutoSize = $false
-$infoLabel.Width = 740
-$infoLabel.Height = 32
-$infoLabel.Location = New-Object System.Drawing.Point(16, 46)
-[void]$topInputPanel.Controls.Add($infoLabel)
-
-$reloadButton = New-Object System.Windows.Forms.Button
-$reloadButton.Text = 'Recharger la base'
-$reloadButton.Location = New-Object System.Drawing.Point(170, 82)
-$reloadButton.Size = New-Object System.Drawing.Size(150, 28)
-[void]$topInputPanel.Controls.Add($reloadButton)
-
-$logoBox = New-Object System.Windows.Forms.PictureBox
-$logoBox.Size = New-Object System.Drawing.Size(30, 30)
-$logoBox.Location = New-Object System.Drawing.Point(700, 80)
-$logoBox.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
-$logoBox.Cursor = [System.Windows.Forms.Cursors]::Help
-$logoBox.BackColor = $topInputPanel.BackColor
-$logoPath = Get-CommandeAppLogoPath
-if (Test-Path -LiteralPath $logoPath -PathType Leaf) {
-    $loadedLogo = [System.Drawing.Image]::FromFile($logoPath)
-    $logoBox.Image = New-Object System.Drawing.Bitmap($loadedLogo)
-    $loadedLogo.Dispose()
-}
-[void]$topInputPanel.Controls.Add($logoBox)
-$logoBox.BringToFront()
-
-$script:AppToolTip = New-Object System.Windows.Forms.ToolTip
-$script:AppToolTip.AutoPopDelay = 8000
-$script:AppToolTip.InitialDelay = 200
-$script:AppToolTip.SetToolTip($logoBox, 'Réalisé par Franck Ginhoux')
 
 # Placeholder controls retirés (génération déplacée vers _ROBOTS\drainer)
 $folderBox = New-Object System.Windows.Forms.TextBox
@@ -1130,8 +1098,28 @@ $searchBox = Add-LabeledControl -Parent $searchRowPanel -LabelText 'Recherche :'
 $searchButton = New-Object System.Windows.Forms.Button
 $searchButton.Text = 'Rechercher commande'
 $searchButton.Location = New-Object System.Drawing.Point(560, 8)
-$searchButton.Size = New-Object System.Drawing.Size(200, 27)
+$searchButton.Size = New-Object System.Drawing.Size(160, 27)
 [void]$searchRowPanel.Controls.Add($searchButton)
+
+$logoBox = New-Object System.Windows.Forms.PictureBox
+$logoBox.Size = New-Object System.Drawing.Size(30, 30)
+$logoBox.Location = New-Object System.Drawing.Point(750, 6)
+$logoBox.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
+$logoBox.Cursor = [System.Windows.Forms.Cursors]::Help
+$logoBox.BackColor = $searchRowPanel.BackColor
+$logoPath = Get-CommandeAppLogoPath
+if (Test-Path -LiteralPath $logoPath -PathType Leaf) {
+    $loadedLogo = [System.Drawing.Image]::FromFile($logoPath)
+    $logoBox.Image = New-Object System.Drawing.Bitmap($loadedLogo)
+    $loadedLogo.Dispose()
+}
+[void]$searchRowPanel.Controls.Add($logoBox)
+$logoBox.BringToFront()
+
+$script:AppToolTip = New-Object System.Windows.Forms.ToolTip
+$script:AppToolTip.AutoPopDelay = 8000
+$script:AppToolTip.InitialDelay = 200
+$script:AppToolTip.SetToolTip($logoBox, 'Réalisé par Franck Ginhoux')
 
 $outputSplit = New-Object System.Windows.Forms.SplitContainer
 $outputSplit.Dock = 'Fill'
@@ -1190,16 +1178,12 @@ $logBox.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 
 [void]$topPanel.Controls.Add($outputSplit)
 [void]$topPanel.Controls.Add($searchRowPanel)
-[void]$topPanel.Controls.Add($topInputPanel)
 
 function Set-GuiBusyState {
     param([bool]$IsBusy)
 
     $form.Cursor = if ($IsBusy) { [System.Windows.Forms.Cursors]::WaitCursor } else { [System.Windows.Forms.Cursors]::Default }
-    $reloadButton.Enabled = -not $IsBusy
     $searchButton.Enabled = -not $IsBusy
-    $browseZipButton.Enabled = -not $IsBusy
-    $zipBox.Enabled = -not $IsBusy
     $searchBox.Enabled = -not $IsBusy
     $compareTab.CompareButton.Enabled = -not $IsBusy
     $compareTab.LeftBox.Enabled = -not $IsBusy
@@ -1229,7 +1213,10 @@ function Write-DatabaseMessages {
 }
 
 function Get-GuiZipPath {
-    $zipPath = $zipBox.Text.Trim()
+    $zipPath = ''
+    if ($null -ne $script:CommandeDefaults -and $null -ne $script:CommandeDefaults.PSObject.Properties['ZipPath']) {
+        $zipPath = ([string]$script:CommandeDefaults.ZipPath).Trim()
+    }
     if (-not [string]::IsNullOrWhiteSpace($zipPath)) {
         return $zipPath
     }
@@ -1240,7 +1227,7 @@ function Get-GuiZipPath {
 function Load-DatabaseForCurrentFolder {
     $zipPath = Get-GuiZipPath
     if ([string]::IsNullOrWhiteSpace($zipPath)) {
-        Write-LogEntry -LogBox $logBox -Text 'Indiquez le chemin de la base (_DATA\commandes-db.zip).' -Color ([System.Drawing.Color]::DarkOrange)
+        Write-LogEntry -LogBox $logBox -Text 'Chemin de la base absent dans _CONFIG.' -Color ([System.Drawing.Color]::DarkOrange)
         $script:CurrentDatabase = $null
         return
     }
@@ -1512,40 +1499,6 @@ function Invoke-GuiCompare {
     Schedule-CommandeCompareViewReset -ResultBoxes @($compareTab.LeftResult, $compareTab.RightResult)
 }
 
-$browseZipButton.Add_Click({
-    $openDialog = New-Object System.Windows.Forms.OpenFileDialog
-    $openDialog.Title = 'Sélectionner la base commandes-db.zip'
-    $openDialog.Filter = 'Archive ZIP (*.zip)|*.zip|Tous les fichiers (*.*)|*.*'
-    $openDialog.CheckFileExists = $true
-
-    $currentZipPath = Get-GuiZipPath
-    if (-not [string]::IsNullOrWhiteSpace($currentZipPath)) {
-        $openDialog.FileName = [System.IO.Path]::GetFileName($currentZipPath)
-        $zipDirectory = Split-Path -Parent $currentZipPath
-        if (-not [string]::IsNullOrWhiteSpace($zipDirectory) -and (Test-Path -LiteralPath $zipDirectory -PathType Container)) {
-            $openDialog.InitialDirectory = $zipDirectory
-        }
-    }
-    else {
-        $openDialog.InitialDirectory = Join-Path (Get-ProjectsRootPath) '_DATA'
-    }
-
-    if ($openDialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) {
-        return
-    }
-
-    $zipBox.Text = $openDialog.FileName
-    $logBox.Clear()
-    Load-DatabaseForCurrentFolder
-})
-
-$reloadButton.Add_Click({
-    $logBox.Clear()
-    Load-DatabaseForCurrentFolder
-})
-
-$zipBox.Add_Leave({ Load-DatabaseForCurrentFolder })
-
 $searchButton.Add_Click({ Invoke-GuiSearch })
 $compareTab.CompareButton.Add_Click({ Invoke-GuiCompare })
 $similarityTab.SearchButton.Add_Click({ Invoke-GuiSimilaritySearch })
@@ -1589,6 +1542,9 @@ $composantSearchTab.FtBox.Add_KeyDown({
 })
 
 Set-CommandeGuiButtonLook -Parent $form
+foreach ($actionButton in @($searchButton, $compareTab.CompareButton, $similarityTab.SearchButton, $composantSearchTab.SearchButton, $exportTab.ExportButton)) {
+    Set-CommandeActionButtonLook -Button $actionButton
+}
 Set-CommandeGuiTabLook -TabControl $bottomTabControl
 
 if (-not (Test-CommandeGuiStillOpen)) {
@@ -1616,5 +1572,21 @@ finally {
 }
 
 if (-not $form.IsDisposed -and -not $script:CommandeGuiCancelled) {
+    $form.Add_Load({
+        $buttonWidth = 100
+        $rightMargin = 26
+        foreach ($button in @($compareTab.CompareButton, $similarityTab.SearchButton, $composantSearchTab.SearchButton, $exportTab.ExportButton)) {
+            $button.Size = New-Object System.Drawing.Size($buttonWidth, 27)
+            $button.Left = $button.Parent.ClientSize.Width - $buttonWidth - $rightMargin
+            $button.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
+        }
+        foreach ($hint in @($compareTab.HintLabel, $similarityTab.HintLabel, $composantSearchTab.HintLabel, $exportTab.HintLabel)) {
+            $hint.Left = 4
+            $hint.Width = [Math]::Max(40, $hint.Parent.ClientSize.Width - 8)
+            $hint.Anchor = [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
+        }
+        $logoBox.Left = $form.ClientSize.Width - 34
+        $logoBox.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
+    })
     [System.Windows.Forms.Application]::Run($form)
 }

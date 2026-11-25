@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -88,6 +88,9 @@ $browseFolderButton = New-Object System.Windows.Forms.Button
 $browseFolderButton.Text = 'Parcourir...'
 $browseFolderButton.Location = New-Object System.Drawing.Point(670, 20)
 $browseFolderButton.Size = New-Object System.Drawing.Size(90, 27)
+$browseFolderButton.UseVisualStyleBackColor = $false
+$browseFolderButton.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
+$browseFolderButton.FlatStyle = 'Standard'
 [void]$form.Controls.Add($browseFolderButton)
 
 $folderBox.Text = 'Z:\02_FEG\Programmation\IVECO\Maj Maquette\Exemple\_LILLE MH 12M 3P GAZ DMS 12639869 202600306SA'
@@ -119,8 +122,11 @@ $scopeLabel.Location = New-Object System.Drawing.Point(16, 122)
 
 $runButton = New-Object System.Windows.Forms.Button
 $runButton.Text = 'Lancer le traitement'
-$runButton.Location = New-Object System.Drawing.Point(170, 162)
-$runButton.Size = New-Object System.Drawing.Size(180, 32)
+$runButton.Location = New-Object System.Drawing.Point(16, 162)
+$runButton.Size = New-Object System.Drawing.Size(744, 32)
+$runButton.UseVisualStyleBackColor = $false
+$runButton.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
+$runButton.FlatStyle = 'Standard'
 [void]$form.Controls.Add($runButton)
 
 $logLabel = New-Object System.Windows.Forms.Label

@@ -1178,8 +1178,7 @@ function Resolve-PlaniModele {
 function Resolve-PlaniHeure {
     param(
         [AllowNull()][string]$Value,
-        [datetime]$Day = ([datetime]::Today),
-        [datetime]$Now = ([datetime]::Now)
+        [datetime]$Day = ([datetime]::Today)
     )
     $text = [string]$Value
     if ([string]::IsNullOrWhiteSpace($text)) {
@@ -1201,16 +1200,11 @@ function Resolve-PlaniHeure {
     if (-not $veille -and -not $jour -and -not $suivant) {
         return $null
     }
-    $proche = $false
-    if ($jour -and [math]::Abs(($parsed - $Now).TotalMinutes) -le 30) {
-        $proche = $true
-    }
     return [pscustomobject]@{
         Heure   = $parsed.ToString('HH:mm')
         Date    = $parsed.Date
         Veille  = $veille
         Suivant = $suivant
-        Proche  = $proche
     }
 }
 
@@ -1757,9 +1751,6 @@ function New-PlaniLigneTable {
                     if ($affichee.Suivant) {
                         $classe += ' suivant'
                     }
-                    if ($affichee.Proche) {
-                        $classe += ' proche'
-                    }
                 }
             }
             $dataAttr = ''
@@ -1951,7 +1942,7 @@ td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
 </head>
 <body>
 <h1>Traction Lignes</h1>
-<p class="jour">$title</p>
+<p class="jour" data-jour="$($Day.ToString('yyyy-MM-dd'))">$title</p>
 <div class="tabs" role="tablist">
 $($tabs.ToString())
 </div>
@@ -2238,7 +2229,33 @@ $($panels.ToString())
   for (var c = 0; c < cellules.length; c++) {
     cellules[c].addEventListener('click', function () { afficher(this); });
   }
+  function marquerHeuresProches() {
+    var jour = document.querySelector('p.jour');
+    var attendu = jour ? (jour.getAttribute('data-jour') || '') : '';
+    var now = new Date();
+    function deux(n) { return (n < 10 ? '0' : '') + n; }
+    var aujourdhui = now.getFullYear() + '-' + deux(now.getMonth() + 1) + '-' + deux(now.getDate());
+    var cells = document.querySelectorAll('td.heure');
+    for (var i = 0; i < cells.length; i++) sans(cells[i], 'proche');
+    if (!attendu || attendu !== aujourdhui) return;
+    var minutes = now.getHours() * 60 + now.getMinutes();
+    for (var c = 0; c < cells.length; c++) {
+      var el = cells[c];
+      var cls = el.className || '';
+      if (cls.indexOf('veille') >= 0 || cls.indexOf('suivant') >= 0) continue;
+      var brut = (el.textContent || '').replace(/^\s+|\s+$/g, '');
+      var bits = brut.split(':');
+      if (bits.length < 2) continue;
+      var hh = parseInt(bits[0], 10);
+      var mm = parseInt(bits[1], 10);
+      if (isNaN(hh) || isNaN(mm)) continue;
+      var ecart = (hh * 60 + mm) - minutes;
+      if (ecart < 0) ecart = -ecart;
+      if (ecart <= 30) el.className += (el.className ? ' ' : '') + 'proche';
+    }
+  }
   ajusterCadres();
+  marquerHeuresProches();
   window.addEventListener('resize', ajusterCadres);
 })();
 </script>
@@ -2246,6 +2263,166 @@ $($panels.ToString())
 </html>
 "@
     return $html
+}
+
+function Get-PlaniLiaisonSheetEntryName {
+    param($Zip)
+
+    $workbookEntry = $Zip.GetEntry('xl/workbook.xml')
+    $relsEntry = $Zip.GetEntry('xl/_rels/workbook.xml.rels')
+    if ($null -eq $workbookEntry -or $null -eq $relsEntry) {
+        throw 'Classeur de liaison illisible.'
+    }
+    $workbook = New-Object System.Xml.XmlDocument
+    $rels = New-Object System.Xml.XmlDocument
+    $reader = New-Object System.IO.StreamReader($workbookEntry.Open(), [System.Text.Encoding]::UTF8)
+    try { $workbook.LoadXml($reader.ReadToEnd()) } finally { $reader.Dispose() }
+    $reader = New-Object System.IO.StreamReader($relsEntry.Open(), [System.Text.Encoding]::UTF8)
+    try { $rels.LoadXml($reader.ReadToEnd()) } finally { $reader.Dispose() }
+
+    $ns = New-Object System.Xml.XmlNamespaceManager($workbook.NameTable)
+    $ns.AddNamespace('m', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main')
+    $ns.AddNamespace('r', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships')
+    $sheet = $null
+    foreach ($node in @($workbook.SelectNodes('//m:sheet', $ns))) {
+        $name = [string]$node.GetAttribute('name')
+        if ($name.Trim().Equals('Q & A', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $sheet = $node
+            break
+        }
+    }
+    if ($null -eq $sheet) {
+        throw 'Feuille Q & A introuvable.'
+    }
+    $relId = $sheet.GetAttribute('id', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships')
+    $relNs = New-Object System.Xml.XmlNamespaceManager($rels.NameTable)
+    $relNs.AddNamespace('pr', 'http://schemas.openxmlformats.org/package/2006/relationships')
+    $rel = $rels.SelectSingleNode("//pr:Relationship[@Id='$relId']", $relNs)
+    if ($null -eq $rel) {
+        throw 'Feuille Q & A introuvable dans le classeur.'
+    }
+    $target = ([string]$rel.GetAttribute('Target')).Replace('\', '/').TrimStart('/')
+    if ($target.StartsWith('xl/')) {
+        return $target
+    }
+    return ('xl/' + $target)
+}
+
+function Add-PlaniLiaisonPoint {
+    param(
+        [AllowNull()][string]$Order,
+        [AllowNull()][string]$Problem,
+        [AllowNull()][string]$Solution,
+        $Map,
+        $Items
+    )
+
+    $problemText = ([string]$Problem).Trim()
+    $solutionText = ([string]$Solution).Trim()
+    if ([string]::IsNullOrWhiteSpace($problemText) -and [string]::IsNullOrWhiteSpace($solutionText)) {
+        return 0
+    }
+    $added = 0
+    $seen = @{}
+    foreach ($match in [regex]::Matches([string]$Order, '(?i)(?<!\d)\d{6,}(?:SA)?(?!\d)')) {
+        $token = $match.Value.ToUpperInvariant()
+        if ($seen.ContainsKey($token)) { continue }
+        $seen[$token] = $true
+        $key = ConvertTo-PlaniCommandeKey $token
+        if ([string]::IsNullOrWhiteSpace($key) -or $key -notmatch '\d') { continue }
+        if (-not $Items.ContainsKey($key)) {
+            $Items[$key] = New-Object System.Collections.Generic.List[object]
+        }
+        $list = $Items[$key]
+        $duplicate = $false
+        foreach ($existing in $list) {
+            if ($null -eq $existing) { continue }
+            if ([string]$existing.Probleme -eq $problemText -and [string]$existing.Solution -eq $solutionText) {
+                $duplicate = $true
+                break
+            }
+        }
+        if ($duplicate) { continue }
+        [void]$list.Add([pscustomobject]@{
+            Numero   = $token
+            Probleme = $problemText
+            Solution = $solutionText
+        })
+        if (-not [string]::IsNullOrWhiteSpace($problemText) -and [string]::IsNullOrWhiteSpace($solutionText)) {
+            $Map[$key] = $true
+        }
+        $added++
+    }
+    return $added
+}
+
+function Add-PlaniLiaisonRowsFromFile {
+    param(
+        [string]$Path,
+        $Map,
+        $Items
+    )
+
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('plani_liaison_' + [guid]::NewGuid().ToString('n') + [System.IO.Path]::GetExtension($Path))
+    $inputStream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    try {
+        $outputStream = [System.IO.File]::Create($temp)
+        try { $inputStream.CopyTo($outputStream) }
+        finally { $outputStream.Dispose() }
+    }
+    finally { $inputStream.Dispose() }
+
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($temp)
+    try {
+        $shared = @(Get-PlaniSharedStrings -Zip $zip)
+        $sheetName = Get-PlaniLiaisonSheetEntryName -Zip $zip
+        $sheetEntry = $zip.GetEntry($sheetName)
+        if ($null -eq $sheetEntry) {
+            throw 'Feuille Q & A introuvable.'
+        }
+        $doc = New-Object System.Xml.XmlDocument
+        $reader = New-Object System.IO.StreamReader($sheetEntry.Open(), [System.Text.Encoding]::UTF8)
+        try { $doc.LoadXml($reader.ReadToEnd()) }
+        finally { $reader.Dispose() }
+    }
+    finally {
+        $zip.Dispose()
+        Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+    }
+
+    $ns = New-Object System.Xml.XmlNamespaceManager($doc.NameTable)
+    $ns.AddNamespace('m', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main')
+    $kept = 0
+    foreach ($rowNode in @($doc.SelectNodes('//m:sheetData/m:row', $ns))) {
+        $order = ''
+        $problem = ''
+        $solution = ''
+        foreach ($cell in @($rowNode.SelectNodes('m:c', $ns))) {
+            $column = Get-PlaniColumnIndex -CellRef ([string]$cell.GetAttribute('r'))
+            if ($column -ne 2 -and $column -ne 9 -and $column -ne 18) { continue }
+            $type = [string]$cell.GetAttribute('t')
+            $valueNode = $cell.SelectSingleNode('m:v', $ns)
+            $raw = ''
+            if ($null -ne $valueNode) { $raw = [string]$valueNode.InnerText }
+            $text = $raw
+            if ($type -eq 's') {
+                $index = 0
+                if ([int]::TryParse($raw, [ref]$index) -and $index -ge 0 -and $index -lt @($shared).Count) {
+                    $text = [string]$shared[$index]
+                }
+            }
+            elseif ($type -eq 'inlineStr') {
+                $inline = $cell.SelectSingleNode('m:is', $ns)
+                if ($null -ne $inline) { $text = [string]$inline.InnerText }
+            }
+            $text = $text.Trim()
+            if ($column -eq 2) { $order = $text }
+            elseif ($column -eq 9) { $problem = $text }
+            else { $solution = $text }
+        }
+        $kept += Add-PlaniLiaisonPoint -Order $order -Problem $problem -Solution $solution -Map $Map -Items $Items
+        if ($kept -ge 20000) { break }
+    }
 }
 
 function Get-PlaniOpenCommandes {
@@ -2264,6 +2441,23 @@ function Get-PlaniOpenCommandes {
     if ($path -notmatch '^(?i)https?://' -and -not (Test-Path -LiteralPath $path -PathType Leaf)) {
         Write-PlaniLog -Text ('AVERTISSEMENT : fichier Point Q & A introuvable : ' + $path) -ColorName 'Gold'
         return (New-PlaniLiaisonResult -Open $map -Items $items)
+    }
+    if ($path -notmatch '^(?i)https?://') {
+        try {
+            Add-PlaniLiaisonRowsFromFile -Path $path -Map $map -Items $items
+        }
+        catch {
+            Write-PlaniLog -Text ('AVERTISSEMENT : tableau de liaison illisible : ' + $_.Exception.Message) -ColorName 'Gold'
+            return (New-PlaniLiaisonResult -Open @{} -Items @{})
+        }
+        $itemCount = 0
+        foreach ($itemKey in @($items.Keys)) {
+            $itemCount += $items[$itemKey].Count
+        }
+        $result = New-PlaniLiaisonResult -Open $map -Items $items
+        $script:PlaniLastLiaison = $result
+        Write-PlaniLog -Text ('Point Q & A : ' + $itemCount + ', dont ' + $map.Count + ' ouvert(s), ' + $items.Count + ' commande(s)') -ColorName 'Green'
+        return $result
     }
 
     $reader = {
@@ -2376,9 +2570,15 @@ function Get-PlaniOpenCommandes {
                     $excel = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application')
                 }
                 catch {
-                    $excel = New-Object -ComObject Excel.Application
-                    $started = $true
-                    $excel.Visible = $false
+                    try {
+                        $excel = New-Object -ComObject Excel.Application
+                        $started = $true
+                        $excel.Visible = $false
+                    }
+                    catch {
+                        Start-Sleep -Milliseconds 400
+                        $excel = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application')
+                    }
                 }
             }
             try { $previousAlerts = $excel.DisplayAlerts } catch { $previousAlerts = $true }
@@ -2389,7 +2589,14 @@ function Get-PlaniOpenCommandes {
             $lastError = 'Ouverture impossible.'
             foreach ($candidate in @(Get-LiaisonOpenCandidates $Url)) {
                 try {
-                    $opened = $excel.Workbooks.Open($candidate, 0, $true)
+                    $updateLinks = 0
+                    $readOnly = $true
+                    try {
+                        $opened = $excel.Workbooks.Open($candidate, $updateLinks, $readOnly)
+                    }
+                    catch {
+                        $opened = $excel.Workbooks.Open($candidate)
+                    }
                     break
                 }
                 catch {
@@ -2421,81 +2628,45 @@ function Get-PlaniOpenCommandes {
             if ($started) {
                 try { [void]$sheet.Activate() } catch { }
             }
-            $lastRow = 1
-            foreach ($column in @(2, 9, 18)) {
-                try {
-                    $found = [int]$sheet.Cells.Item($sheet.Rows.Count, [int]$column).End(-4162).Row
-                    if ($found -gt $lastRow) { $lastRow = $found }
+            $ext = '.xlsm'
+            if ($Url -match '(?i)\.xlsx(?:$|\?)') { $ext = '.xlsx' }
+            $tempCopy = Join-Path ([System.IO.Path]::GetTempPath()) ('plani_liaison_src_' + [guid]::NewGuid().ToString('n') + $ext)
+            try {
+                $workbook.SaveCopyAs($tempCopy)
+                if (-not (Test-Path -LiteralPath $tempCopy)) {
+                    throw 'Copie temporaire du tableau de liaison introuvable.'
                 }
-                catch { }
+                return ('FILE:' + $tempCopy)
             }
-            if ($lastRow -gt 20000) { $lastRow = 20000 }
-            if ($lastRow -lt 1) { $lastRow = 1 }
-            $orders = @(Get-LiaisonColumnText -Worksheet $sheet -Column 2 -StartRow 1 -EndRow $lastRow)
-            $problems = @(Get-LiaisonColumnText -Worksheet $sheet -Column 9 -StartRow 1 -EndRow $lastRow)
-            $solutions = @(Get-LiaisonColumnText -Worksheet $sheet -Column 18 -StartRow 1 -EndRow $lastRow)
-            $useful = 0
-            $probe = $orders.Count
-            if ($problems.Count -gt $probe) { $probe = $problems.Count }
-            if ($solutions.Count -gt $probe) { $probe = $solutions.Count }
-            for ($probeIndex = 0; $probeIndex -lt $probe; $probeIndex++) {
-                $probeProblem = $(if ($probeIndex -lt $problems.Count) { [string]$problems[$probeIndex] } else { '' })
-                $probeSolution = $(if ($probeIndex -lt $solutions.Count) { [string]$solutions[$probeIndex] } else { '' })
-                if (-not [string]::IsNullOrWhiteSpace($probeProblem) -or -not [string]::IsNullOrWhiteSpace($probeSolution)) {
-                    $useful++
+            catch {
+                if (Test-Path -LiteralPath $tempCopy) {
+                    Remove-Item -LiteralPath $tempCopy -Force -ErrorAction SilentlyContinue
                 }
-            }
-            if ($useful -lt 2) {
-                try { [void]$sheet.Activate() } catch { }
-                $lastRow = 1
+                $rows = New-Object System.Collections.Generic.List[object]
                 $blank = 0
-                $start = 1
-                $stop = $false
-                while ($start -le 20000 -and -not $stop) {
-                    $end = [Math]::Min($start + 249, 20000)
-                    $blockOrders = @(Get-LiaisonColumnText -Worksheet $sheet -Column 2 -StartRow $start -EndRow $end)
-                    $blockProblems = @(Get-LiaisonColumnText -Worksheet $sheet -Column 9 -StartRow $start -EndRow $end)
-                    $blockSolutions = @(Get-LiaisonColumnText -Worksheet $sheet -Column 18 -StartRow $start -EndRow $end)
-                    $blockCount = $blockOrders.Count
-                    if ($blockProblems.Count -gt $blockCount) { $blockCount = $blockProblems.Count }
-                    if ($blockSolutions.Count -gt $blockCount) { $blockCount = $blockSolutions.Count }
-                    for ($blockIndex = 0; $blockIndex -lt $blockCount; $blockIndex++) {
-                        $blockProblem = $(if ($blockIndex -lt $blockProblems.Count) { [string]$blockProblems[$blockIndex] } else { '' })
-                        $blockSolution = $(if ($blockIndex -lt $blockSolutions.Count) { [string]$blockSolutions[$blockIndex] } else { '' })
-                        $blockOrder = $(if ($blockIndex -lt $blockOrders.Count) { [string]$blockOrders[$blockIndex] } else { '' })
-                        if (-not [string]::IsNullOrWhiteSpace($blockProblem) -or -not [string]::IsNullOrWhiteSpace($blockSolution) -or -not [string]::IsNullOrWhiteSpace($blockOrder)) {
-                            $lastRow = $start + $blockIndex
-                            $blank = 0
-                        }
-                        else {
-                            $blank++
-                            if ($blank -ge 40) { $stop = $true; break }
-                        }
+                for ($rowNumber = 1; $rowNumber -le 20000 -and $blank -lt 40; $rowNumber++) {
+                    $numero = Read-LiaisonCellText -Worksheet $sheet -Row $rowNumber -Column 2
+                    $probleme = Read-LiaisonCellText -Worksheet $sheet -Row $rowNumber -Column 9
+                    $solution = Read-LiaisonCellText -Worksheet $sheet -Row $rowNumber -Column 18
+                    if ([string]::IsNullOrWhiteSpace($numero) -and [string]::IsNullOrWhiteSpace($probleme) -and [string]::IsNullOrWhiteSpace($solution)) {
+                        $blank++
+                        continue
                     }
-                    if ($stop) { break }
-                    $start = $end + 1
+                    $blank = 0
+                    if ([string]::IsNullOrWhiteSpace($probleme) -and [string]::IsNullOrWhiteSpace($solution)) { continue }
+                    [void]$rows.Add([pscustomobject]@{
+                        Numero = [string]$numero
+                        Probleme = [string]$probleme
+                        Solution = [string]$solution
+                    })
                 }
-                if ($lastRow -lt 1) { $lastRow = 1 }
-                if ($lastRow -gt 20000) { $lastRow = 20000 }
-                $orders = @(Get-LiaisonColumnText -Worksheet $sheet -Column 2 -StartRow 1 -EndRow $lastRow)
-                $problems = @(Get-LiaisonColumnText -Worksheet $sheet -Column 9 -StartRow 1 -EndRow $lastRow)
-                $solutions = @(Get-LiaisonColumnText -Worksheet $sheet -Column 18 -StartRow 1 -EndRow $lastRow)
+                return ($rows.ToArray() | ConvertTo-Json -Compress -Depth 3)
             }
-            $rows = New-Object System.Collections.Generic.List[object]
-            $limit = $orders.Count
-            for ($i = 0; $i -lt $limit; $i++) {
-                [void]$rows.Add([pscustomobject]@{
-                    Numero = [string]$orders[$i]
-                    Probleme = $(if ($i -lt $problems.Count) { [string]$problems[$i] } else { '' })
-                    Solution = $(if ($i -lt $solutions.Count) { [string]$solutions[$i] } else { '' })
-                })
-            }
-            return ($rows.ToArray() | ConvertTo-Json -Compress -Depth 3)
         }
         catch {
             $retryMessage = [string]$_.Exception.Message
             if ($null -ne $workbook) {
-                try { $workbook.Close($false) | Out-Null } catch { }
+                try { $workbook.Close() | Out-Null } catch { }
                 $workbook = $null
             }
             if (-not (Test-LiaisonRetry $retryMessage) -or $attempt -ge 5) { throw }
@@ -2505,7 +2676,7 @@ function Get-PlaniOpenCommandes {
         }
         finally {
             if ($null -ne $workbook) {
-                try { $workbook.Close($false) | Out-Null } catch { }
+                try { $workbook.Close() | Out-Null } catch { }
                 if ($started) {
                     try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($workbook) } catch { }
                 }
@@ -2516,8 +2687,6 @@ function Get-PlaniOpenCommandes {
                 if ($started) {
                     try { $excel.Quit() } catch { }
                     try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($excel) } catch { }
-                    [GC]::Collect()
-                    [GC]::WaitForPendingFinalizers()
                 }
                 $excel = $null
             }
@@ -2548,28 +2717,24 @@ function Get-PlaniOpenCommandes {
             if ([string]::IsNullOrWhiteSpace($detail)) { $detail = 'Lecture Excel interrompue.' }
             throw $detail
         }
-        if ([string]::IsNullOrWhiteSpace($json) -or $json -eq 'null') {
-            $json = '[]'
+        if ($json.StartsWith('FILE:')) {
+            $copyPath = $json.Substring(5).Trim()
+            try {
+                Add-PlaniLiaisonRowsFromFile -Path $copyPath -Map $map -Items $items
+            }
+            finally {
+                if (-not [string]::IsNullOrWhiteSpace($copyPath) -and (Test-Path -LiteralPath $copyPath)) {
+                    Remove-Item -LiteralPath $copyPath -Force -ErrorAction SilentlyContinue
+                }
+            }
         }
-        foreach ($row in @(ConvertFrom-Json $json)) {
-            if ($null -eq $row) { continue }
-            $problem = ([string]$row.Probleme).Trim()
-            $solution = ([string]$row.Solution).Trim()
-            if ([string]::IsNullOrWhiteSpace($problem) -and [string]::IsNullOrWhiteSpace($solution)) {
-                continue
+        else {
+            if ([string]::IsNullOrWhiteSpace($json) -or $json -eq 'null') {
+                $json = '[]'
             }
-            $key = ConvertTo-PlaniCommandeKey ([string]$row.Numero)
-            if ([string]::IsNullOrWhiteSpace($key)) { continue }
-            if (-not $items.ContainsKey($key)) {
-                $items[$key] = New-Object System.Collections.Generic.List[object]
-            }
-            [void]$items[$key].Add([pscustomobject]@{
-                Numero   = ([string]$row.Numero).Trim()
-                Probleme = $problem
-                Solution = $solution
-            })
-            if (-not [string]::IsNullOrWhiteSpace($problem) -and [string]::IsNullOrWhiteSpace($solution)) {
-                $map[$key] = $true
+            foreach ($row in @(ConvertFrom-Json $json)) {
+                if ($null -eq $row) { continue }
+                [void](Add-PlaniLiaisonPoint -Order ([string]$row.Numero) -Problem ([string]$row.Probleme) -Solution ([string]$row.Solution) -Map $map -Items $items)
             }
         }
     }
@@ -2589,8 +2754,10 @@ function Get-PlaniOpenCommandes {
     foreach ($itemKey in @($items.Keys)) {
         $itemCount += $items[$itemKey].Count
     }
-    Write-PlaniLog -Text ('Point Q & A : ' + $itemCount + ', dont ' + $map.Count + ' ouvert(s)') -ColorName 'Green'
-    return (New-PlaniLiaisonResult -Open $map -Items $items)
+    $result = New-PlaniLiaisonResult -Open $map -Items $items
+    $script:PlaniLastLiaison = $result
+    Write-PlaniLog -Text ('Point Q & A : ' + $itemCount + ', dont ' + $map.Count + ' ouvert(s), ' + $items.Count + ' commande(s)') -ColorName 'Green'
+    return $result
 }
 
 function New-PlaniLiaisonResult {
@@ -2607,26 +2774,42 @@ function New-PlaniLiaisonResult {
 function Write-PlaniPointQaDetails {
     param($Items, $Open, $Lignes, $CommandeParVp)
 
-    Clear-PlaniPendingUiError
     if ($null -eq $Items -or $Items.Count -eq 0) { return }
+    try { Clear-PlaniPendingUiError } catch { }
+
     $present = @{}
-    foreach ($ligne in @($Lignes)) {
-        if ($null -eq $ligne -or -not $ligne.Ready) { continue }
-        $tableRows = @($ligne.Rows)
-        for ($rowIndex = 1; $rowIndex -lt $tableRows.Count; $rowIndex++) {
-            $tableRow = @($tableRows[$rowIndex])
-            $vp = ''
-            if ($tableRow.Count -gt 2) { $vp = [string]$tableRow[2] }
-            if ([string]::IsNullOrWhiteSpace($vp) -or $null -eq $CommandeParVp -or -not $CommandeParVp.ContainsKey($vp)) { continue }
-            foreach ($bit in ([string]$CommandeParVp[$vp]).Split(',')) {
-                $presentKey = ConvertTo-PlaniCommandeKey $bit
-                if (-not [string]::IsNullOrWhiteSpace($presentKey)) { $present[$presentKey] = $true }
+    try {
+        if ($null -ne $Lignes) {
+            foreach ($ligne in $Lignes) {
+                if ($null -eq $ligne -or -not $ligne.Ready) { continue }
+                $tableRows = $ligne.Rows
+                if ($null -eq $tableRows) { continue }
+                $rowIndex = 0
+                foreach ($tableRow in $tableRows) {
+                    if ($rowIndex -lt 1) { $rowIndex++; continue }
+                    $rowIndex++
+                    $cellCount = 0
+                    if ($tableRow -is [System.Array]) { $cellCount = $tableRow.Length }
+                    elseif ($tableRow -is [System.Collections.IList]) { $cellCount = $tableRow.Count }
+                    if ($cellCount -le 2) { continue }
+                    $vp = [string]$tableRow[2]
+                    if ([string]::IsNullOrWhiteSpace($vp) -or $null -eq $CommandeParVp -or -not $CommandeParVp.ContainsKey($vp)) { continue }
+                    foreach ($bit in ([string]$CommandeParVp[$vp]).Split(',')) {
+                        $presentKey = ConvertTo-PlaniCommandeKey $bit
+                        if (-not [string]::IsNullOrWhiteSpace($presentKey)) { $present[$presentKey] = $true }
+                    }
+                }
             }
         }
     }
-    if ($null -eq $Items -or $Items.Count -eq 0) { return }
+    catch {
+        Write-PlaniLog -Text ('AVERTISSEMENT : place des points Q & A non calculee : ' + $_.Exception.Message) -ColorName 'Gold'
+        $present = @{}
+    }
+
     foreach ($key in @($Items.Keys | Sort-Object)) {
-        foreach ($item in @($Items[$key])) {
+        $pointList = $Items[$key]
+        foreach ($item in $pointList) {
             if ($null -eq $item) { continue }
             $shown = ([string]$item.Numero).Trim()
             if ([string]::IsNullOrWhiteSpace($shown)) { $shown = [string]$key }
@@ -2755,18 +2938,31 @@ function Invoke-PlaniMaj {
             Write-PlaniLog -Text 'Ancien Traction.csv retire'
         }
         Write-PlaniLog -Text 'Lecture des points Q & A...'
+        $script:PlaniLastLiaison = $null
         $liaison = New-PlaniLiaisonResult -Open @{} -Items @{}
         try {
             $liaison = Get-PlaniOpenCommandes -Config $config
-            if ($null -eq $liaison) { $liaison = New-PlaniLiaisonResult -Open @{} -Items @{} }
-            $openCommandes = $liaison.Open
+        }
+        catch {
+            Clear-PlaniPendingUiError
+            Write-PlaniLog -Text ('AVERTISSEMENT : tableau de liaison illisible : ' + $_.Exception.Message) -ColorName 'Gold'
+        }
+        if ($null -eq $liaison -and $null -ne $script:PlaniLastLiaison) {
+            $liaison = $script:PlaniLastLiaison
+        }
+        if ($null -eq $liaison) { $liaison = New-PlaniLiaisonResult -Open @{} -Items @{} }
+        $openCommandes = $liaison.Open
+        try {
+            $planiErrorAction = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
             Write-PlaniPointQaDetails -Items $liaison.Items -Open $openCommandes -Lignes $lignes -CommandeParVp $commandeParVp
         }
         catch {
             Clear-PlaniPendingUiError
-            Write-PlaniLog -Text ('AVERTISSEMENT : points Q & A non affiches : ' + $_.Exception.Message) -ColorName 'Gold'
-            $liaison = New-PlaniLiaisonResult -Open @{} -Items @{}
-            $openCommandes = $liaison.Open
+            Write-PlaniLog -Text ('AVERTISSEMENT : detail des points Q & A non ecrit : ' + $_.Exception.Message) -ColorName 'Gold'
+        }
+        finally {
+            $ErrorActionPreference = $planiErrorAction
         }
         Write-PlaniLog -Text 'Ecriture du HTML...'
         $html = New-PlaniProdHtml -CommandeParVp $commandeParVp -SuiveurParCommande $suiveurParCommande -Modeles $modeles -Lignes $lignes -Day $day -OpenCommandes $openCommandes -LiaisonItems $liaison.Items

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
     Drainer — interface de ramassage multi-sources (commandes + RefServeur).
@@ -352,6 +352,28 @@ function Set-Busy([bool]$IsBusy) {
         $c.Enabled = -not $IsBusy
     }
     [System.Windows.Forms.Application]::DoEvents()
+}
+
+function Set-NonoBrowseButtonLook {
+    param([System.Windows.Forms.Control]$Parent)
+
+    $buttonBlue = [System.Drawing.Color]::FromArgb(230, 242, 252)
+    $buttonRose = [System.Drawing.Color]::FromArgb(255, 205, 205)
+    foreach ($control in @($Parent.Controls)) {
+        if ($control -is [System.Windows.Forms.Button]) {
+            $control.UseVisualStyleBackColor = $false
+            $control.FlatStyle = 'Standard'
+            if ($control.Text -in @('Lancer le ramassage', 'Exporter les Auteurs', 'Exporter CSV')) {
+                $control.BackColor = $buttonRose
+            }
+            else {
+                $control.BackColor = $buttonBlue
+            }
+        }
+        if ($control.HasChildren) {
+            Set-NonoBrowseButtonLook -Parent $control
+        }
+    }
 }
 
 # ========== Tab Commandes ==========
@@ -1223,4 +1245,5 @@ switch ($StartTab) {
     default { $tabControl.SelectedIndex = 0 }
 }
 
+Set-NonoBrowseButtonLook -Parent $form
 [void]$form.ShowDialog()

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -362,4 +362,7 @@ $runButton.Add_Click({ Invoke-GuiCompare -PreviewOnly $false })
 Write-LogEntry -LogBox $logBox -Text 'Selectionnez un fichier V1 (.xlsx, ou .csv si case archive), un fichier V2 et la sortie (.xlsx).' -Color ([System.Drawing.Color]::Gray)
 
 Set-NonoGuiChromeLook -Form $form
+$runButton.UseVisualStyleBackColor = $false
+$runButton.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
+$runButton.FlatStyle = 'Standard'
 [void]$form.ShowDialog()

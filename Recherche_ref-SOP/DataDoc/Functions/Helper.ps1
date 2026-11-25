@@ -841,13 +841,13 @@ function Show-SearchGui {
     # TextBox pour RÃ©fÃ©rences
     $TextBox = New-Object System.Windows.Forms.TextBox
     $TextBox.Location = New-Object System.Drawing.Point(103, 16)
-    $TextBox.Size = New-Object System.Drawing.Size(290, 25)
+    $TextBox.Size = New-Object System.Drawing.Size(415, 25)
     $TextBox.Font = New-Object System.Drawing.Font("Arial", 10)
 
     # Label pour Crit. MarchÃ©
     $LabelMarket = New-Object System.Windows.Forms.Label
     $LabelMarket.Text = "Crit. March" + [char]233 + ":"
-    $LabelMarket.Location = New-Object System.Drawing.Point(405, 18)
+    $LabelMarket.Location = New-Object System.Drawing.Point(530, 18)
     $LabelMarket.Size = New-Object System.Drawing.Size(95, 20)
     $LabelMarket.Font = New-Object System.Drawing.Font("Arial", 10, [System.Drawing.FontStyle]::Bold)
 
@@ -857,8 +857,8 @@ function Show-SearchGui {
 
     # TextBox pour Crit. MarchÃ©
     $TextBoxMarket = New-Object System.Windows.Forms.TextBox
-    $TextBoxMarket.Location = New-Object System.Drawing.Point(500, 16)
-    $TextBoxMarket.Size = New-Object System.Drawing.Size(85, 25)
+    $TextBoxMarket.Location = New-Object System.Drawing.Point(633, 16)
+    $TextBoxMarket.Size = New-Object System.Drawing.Size(168, 25)
     $TextBoxMarket.Font = New-Object System.Drawing.Font("Arial", 10)
 
     $script:SopSearchByDoc = $false
@@ -866,7 +866,7 @@ function Show-SearchGui {
 
     # Groupe Page / Doc (empilÃ©s) â€” Panel sÃ©parÃ© pour l'exclusivitÃ© des radios
     $PanelPageDoc = New-Object System.Windows.Forms.Panel
-    $PanelPageDoc.Location = New-Object System.Drawing.Point(595, 4)
+    $PanelPageDoc.Location = New-Object System.Drawing.Point(811, 4)
     $PanelPageDoc.Size = New-Object System.Drawing.Size(60, 50)
     $PanelPageDoc.BackColor = [System.Drawing.Color]::White
 
@@ -895,7 +895,7 @@ function Show-SearchGui {
 
     # Groupe tt / partie (empilÃ©s) â€” rÃ©servÃ© pour usage futur
     $PanelTtPartie = New-Object System.Windows.Forms.Panel
-    $PanelTtPartie.Location = New-Object System.Drawing.Point(660, 4)
+    $PanelTtPartie.Location = New-Object System.Drawing.Point(877, 4)
     $PanelTtPartie.Size = New-Object System.Drawing.Size(70, 50)
     $PanelTtPartie.BackColor = [System.Drawing.Color]::White
 
@@ -931,23 +931,15 @@ function Show-SearchGui {
     # Bouton Rechercher
     $SearchButton = New-Object System.Windows.Forms.Button
     $SearchButton.Text = "Rechercher"
-    $SearchButton.Location = New-Object System.Drawing.Point(740, 12)
+    $SearchButton.Location = New-Object System.Drawing.Point(957, 12)
     $SearchButton.Size = New-Object System.Drawing.Size(100, 30)
-    $SearchButton.BackColor = [System.Drawing.Color]::LightBlue
+    $SearchButton.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
+    $SearchButton.UseVisualStyleBackColor = $false
     $SearchButton.Font = New-Object System.Drawing.Font("Arial", 10, [System.Drawing.FontStyle]::Bold)
     $SearchButton.FlatStyle = "Flat"
 
-    # Bouton RÃ©initialiser
-    $ClearButton = New-Object System.Windows.Forms.Button
-    $ClearButton.Text = "R" + [char]233 + "initialiser"
-    $ClearButton.Location = New-Object System.Drawing.Point(850, 12)
-    $ClearButton.Size = New-Object System.Drawing.Size(100, 30)
-    $ClearButton.BackColor = [System.Drawing.Color]::LightGray
-    $ClearButton.Font = New-Object System.Drawing.Font("Arial", 10, [System.Drawing.FontStyle]::Bold)
-    $ClearButton.FlatStyle = "Flat"
-
     $ChanceButton = New-Object System.Windows.Forms.Button
-    $ChanceButton.Location = New-Object System.Drawing.Point(960, 15)
+    $ChanceButton.Location = New-Object System.Drawing.Point(1065, 15)
     $ChanceButton.Size = New-Object System.Drawing.Size(24, 24)
     $ChanceButton.FlatStyle = "Flat"
     $ChanceButton.FlatAppearance.BorderSize = 0
@@ -971,6 +963,26 @@ function Show-SearchGui {
     }
     $ToolTipMode.SetToolTip($ChanceButton, "D" + [char]233 + "velopp" + [char]233 + " par Franck Ginhoux")
 
+    $LogoBox = New-Object System.Windows.Forms.PictureBox
+    $LogoBox.Size = New-Object System.Drawing.Size(30, 30)
+    $LogoBox.Location = New-Object System.Drawing.Point(1097, 12)
+    $LogoBox.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
+    $LogoBox.Cursor = [System.Windows.Forms.Cursors]::Help
+    $LogoBox.BackColor = $SearchPanel.BackColor
+    $LogoPath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath "nono bleu.png"
+    if (-not (Test-Path -LiteralPath $LogoPath -PathType Leaf)) {
+        $LogoPath = $IconPath
+    }
+    if (Test-Path -LiteralPath $LogoPath -PathType Leaf) {
+        $LoadedLogo = [System.Drawing.Image]::FromFile($LogoPath)
+        $LogoBox.Image = New-Object System.Drawing.Bitmap($LoadedLogo)
+        $LoadedLogo.Dispose()
+    }
+    $LogoToolTip = New-Object System.Windows.Forms.ToolTip
+    $LogoToolTip.AutoPopDelay = 8000
+    $LogoToolTip.InitialDelay = 200
+    $LogoToolTip.SetToolTip($LogoBox, 'R' + [char]233 + 'alis' + [char]233 + ' par Franck Ginhoux')
+
     # Label info base de donnÃ©es
     $BaseInfoLabel = New-Object System.Windows.Forms.Label
     $BaseInfoLabel.Text = "Base : $($Config.BaseName)"
@@ -987,8 +999,8 @@ function Show-SearchGui {
     $SearchPanel.Controls.Add($PanelPageDoc)
     $SearchPanel.Controls.Add($PanelTtPartie)
     $SearchPanel.Controls.Add($SearchButton)
-    $SearchPanel.Controls.Add($ClearButton)
     $SearchPanel.Controls.Add($ChanceButton)
+    $SearchPanel.Controls.Add($LogoBox)
     $SearchPanel.Controls.Add($BaseInfoLabel)
 
     # DataGridView pour les rÃ©sultats
@@ -1283,20 +1295,6 @@ function Show-SearchGui {
     })
 
     # Ã‰vÃ©nement du bouton RÃ©initialiser
-    $ClearButton.Add_Click({
-        $TextBox.Text = ""
-        $TextBoxMarket.Text = ""
-        $RadioPage.Checked = $true
-        $script:SopSearchByDoc = $false
-        $RadioTt.Checked = $true
-        $script:SopSearchByPartie = $false
-        $DataGridView.Rows.Clear()
-        foreach ($row in @($script:SopBaseOpenJournal)) {
-            [void]$DataGridView.Rows.Add($row.Marche, '', $row.Modele, '', $row.Sop, '', '', $row.Date, $row.Stats, '')
-        }
-        $Form.Text = "Recherche SOP avec r" + [char]233 + "f" + [char]233 + "rence - V$Version"
-    })
-
     $ChanceButton.Add_Click({
         $clipText = ""
         try {
@@ -1951,13 +1949,13 @@ function Show-LiveTextSearchGui {
     # TextBox pour le texte recherche
     $TextBox = New-Object System.Windows.Forms.TextBox
     $TextBox.Location = New-Object System.Drawing.Point(75, 15)
-    $TextBox.Size = New-Object System.Drawing.Size(400, 25)
+    $TextBox.Size = New-Object System.Drawing.Size(540, 25)
     $TextBox.Font = New-Object System.Drawing.Font("Arial", 10)
 
     # Label pour Crit. Marche
     $LabelMarket = New-Object System.Windows.Forms.Label
     $LabelMarket.Text = "Crit. March" + [char]233 + ":"
-    $LabelMarket.Location = New-Object System.Drawing.Point(490, 15)
+    $LabelMarket.Location = New-Object System.Drawing.Point(627, 15)
     $LabelMarket.Size = New-Object System.Drawing.Size(95, 20)
     $LabelMarket.Font = New-Object System.Drawing.Font("Arial", 10, [System.Drawing.FontStyle]::Bold)
 
@@ -1966,37 +1964,29 @@ function Show-LiveTextSearchGui {
 
     # TextBox pour Crit. Marche
     $TextBoxMarket = New-Object System.Windows.Forms.TextBox
-    $TextBoxMarket.Location = New-Object System.Drawing.Point(585, 15)
-    $TextBoxMarket.Size = New-Object System.Drawing.Size(120, 25)
+    $TextBoxMarket.Location = New-Object System.Drawing.Point(730, 15)
+    $TextBoxMarket.Size = New-Object System.Drawing.Size(196, 25)
     $TextBoxMarket.Font = New-Object System.Drawing.Font("Arial", 10)
 
     # Bouton Rechercher
     $SearchButton = New-Object System.Windows.Forms.Button
     $SearchButton.Text = "Rechercher"
-    $SearchButton.Location = New-Object System.Drawing.Point(720, 10)
+    $SearchButton.Location = New-Object System.Drawing.Point(938, 10)
     $SearchButton.Size = New-Object System.Drawing.Size(100, 30)
-    $SearchButton.BackColor = [System.Drawing.Color]::LightBlue
+    $SearchButton.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
+    $SearchButton.UseVisualStyleBackColor = $false
     $SearchButton.Font = New-Object System.Drawing.Font("Arial", 10, [System.Drawing.FontStyle]::Bold)
     $SearchButton.FlatStyle = "Flat"
 
     # Bouton Arreter
     $StopButton = New-Object System.Windows.Forms.Button
     $StopButton.Text = "Arr" + [char]234 + "ter"
-    $StopButton.Location = New-Object System.Drawing.Point(830, 10)
+    $StopButton.Location = New-Object System.Drawing.Point(1048, 10)
     $StopButton.Size = New-Object System.Drawing.Size(90, 30)
     $StopButton.BackColor = [System.Drawing.Color]::LightSalmon
     $StopButton.Font = New-Object System.Drawing.Font("Arial", 10, [System.Drawing.FontStyle]::Bold)
     $StopButton.FlatStyle = "Flat"
     $StopButton.Enabled = $false
-
-    # Bouton Reinitialiser
-    $ClearButton = New-Object System.Windows.Forms.Button
-    $ClearButton.Text = "R" + [char]233 + "initialiser"
-    $ClearButton.Location = New-Object System.Drawing.Point(920, 10)
-    $ClearButton.Size = New-Object System.Drawing.Size(100, 30)
-    $ClearButton.BackColor = [System.Drawing.Color]::LightGray
-    $ClearButton.Font = New-Object System.Drawing.Font("Arial", 10, [System.Drawing.FontStyle]::Bold)
-    $ClearButton.FlatStyle = "Flat"
 
     # Logo nono bleu + info-bulle
     $LogoBox = New-Object System.Windows.Forms.PictureBox
@@ -2034,7 +2024,6 @@ function Show-LiveTextSearchGui {
     $SearchPanel.Controls.Add($TextBoxMarket)
     $SearchPanel.Controls.Add($SearchButton)
     $SearchPanel.Controls.Add($StopButton)
-    $SearchPanel.Controls.Add($ClearButton)
     $SearchPanel.Controls.Add($LogoBox)
     $SearchPanel.Controls.Add($BaseInfoLabel)
 
@@ -2150,7 +2139,6 @@ function Show-LiveTextSearchGui {
         $State.Running = $true
         $SearchButton.Enabled = $false
         $StopButton.Enabled = $true
-        $ClearButton.Enabled = $false
         $DataGridView.Rows.Clear()
         $FoundCount = 0
         $FilesScanned = 0
@@ -2248,7 +2236,6 @@ function Show-LiveTextSearchGui {
             $State.Running = $false
             $SearchButton.Enabled = $true
             $StopButton.Enabled = $false
-            $ClearButton.Enabled = $true
 
             $SearchDuration = (Get-Date) - $SearchStartTime
             $EndMsg = if ($State.Cancel) { "Recherche interrompue" } else { "Recherche termin" + [char]233 + "e" }
@@ -2260,15 +2247,6 @@ function Show-LiveTextSearchGui {
     # Evenement du bouton Arreter
     $StopButton.Add_Click({
         $State.Cancel = $true
-    })
-
-    # Evenement du bouton Reinitialiser
-    $ClearButton.Add_Click({
-        if ($State.Running) { return }
-        $TextBox.Text = ""
-        $TextBoxMarket.Text = ""
-        $DataGridView.Rows.Clear()
-        $StatusLabel.Text = "Pr" + [char]234 + "t."
     })
 
     # Evenement Enter dans la textbox

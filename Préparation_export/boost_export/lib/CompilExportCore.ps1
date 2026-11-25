@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 
 $script:CompilV1IndexColumnIndex = 4      # colonne 5 V1 : index de jointure
 $script:CompilCopiedColumnCount = 19      # colonnes 1-19 recopiees telles quelles
@@ -1079,17 +1079,21 @@ function Invoke-CompilCleanFic {
     [void]$messages.Add('Colonne 20 videe.')
 
     Invoke-CleanupProgress -Callback $ProgressCallback -Message ("Clean-Fic $SourceLabel : somme des quantites (col. 14)...")
-    $qtyByKey = @{}
-    $dupCountByKey = @{}
+    $qtyBySign = @{}
+    $countBySign = @{}
     foreach ($row in $keptAfterCol20) {
         $key = Get-CompilCleanFicKey -Fields $row.Fields
         $qty = ConvertTo-CompilQuantityNumber -Value (Get-CompilFieldText -Fields $row.Fields -Index $script:CompilQuantityColumnIndex)
-        if (-not $qtyByKey.ContainsKey($key)) {
-            $qtyByKey[$key] = 0.0
-            $dupCountByKey[$key] = 0
+        $sign = '0'
+        if ($qty -gt 0) { $sign = '+' }
+        elseif ($qty -lt 0) { $sign = '-' }
+        $signKey = $key + [char]0x1F + $sign
+        if (-not $qtyBySign.ContainsKey($signKey)) {
+            $qtyBySign[$signKey] = 0.0
+            $countBySign[$signKey] = 0
         }
-        $qtyByKey[$key] = [double]$qtyByKey[$key] + $qty
-        $dupCountByKey[$key] = [int]$dupCountByKey[$key] + 1
+        $qtyBySign[$signKey] = [double]$qtyBySign[$signKey] + $qty
+        $countBySign[$signKey] = [int]$countBySign[$signKey] + 1
     }
 
     $finalRows = New-Object System.Collections.Generic.List[object]
@@ -1098,19 +1102,24 @@ function Invoke-CompilCleanFic {
     $summedGroups = 0
     foreach ($row in $keptAfterCol20) {
         $key = Get-CompilCleanFicKey -Fields $row.Fields
-        if ([int]$dupCountByKey[$key] -le 1) {
+        $qty = ConvertTo-CompilQuantityNumber -Value (Get-CompilFieldText -Fields $row.Fields -Index $script:CompilQuantityColumnIndex)
+        $sign = '0'
+        if ($qty -gt 0) { $sign = '+' }
+        elseif ($qty -lt 0) { $sign = '-' }
+        $signKey = $key + [char]0x1F + $sign
+        if ([int]$countBySign[$signKey] -le 1) {
             [void]$finalRows.Add($row)
             continue
         }
-        if (-not $seenQty.Add($key)) {
+        if (-not $seenQty.Add($signKey)) {
             $removedQty++
             continue
         }
-        $row.Fields[$script:CompilQuantityColumnIndex] = Format-CompilQuantityValue -Value ([double]$qtyByKey[$key])
+        $row.Fields[$script:CompilQuantityColumnIndex] = Format-CompilQuantityValue -Value ([double]$qtyBySign[$signKey])
         $summedGroups++
         [void]$finalRows.Add($row)
     }
-    [void]$messages.Add("Doublons restants : $removedQty ligne(s) supprimee(s), $summedGroups groupe(s) avec somme col. 14.")
+    [void]$messages.Add("Doublons restants : $removedQty ligne(s) supprimee(s), $summedGroups groupe(s) avec somme col. 14 (positifs et negatifs separes).")
 
     $Table | Add-Member -MemberType NoteProperty -Name Rows -Value $finalRows -Force
 
@@ -1179,7 +1188,7 @@ function Invoke-CompilExport {
     $v1Table = $mergeV1.Table
 
     if ($CleanFic) {
-        [void]$messages.Add('Clean-Fic active : 1) doublons 1,2,3,4,5,7,9,10,12 / col.20 differente  2) vide col.20  3) somme col.14.')
+        [void]$messages.Add('Clean-Fic active : 1) doublons 1,2,3,4,5,7,9,10,12 / col.20 differente  2) vide col.20  3) somme col.14 positives et negatives a part.')
         $cleanV1 = Invoke-CompilCleanFic -Table $v1Table -SourceLabel 'V1' -ProgressCallback $ProgressCallback
         $v1Table = $cleanV1.Table
         foreach ($message in $cleanV1.Messages) { [void]$messages.Add("Clean-Fic V1 : $message") }

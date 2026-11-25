@@ -222,3 +222,27 @@ V221 - Drainer : champ Traite OUI si un pptx est dans Poste 9 prepa jumbo
 V222 - Suivi : coche Traite Methodes dans les similitudes, meme modele coche par defaut
 V223 - Suivi : RA BE, Assistant BE et suiveur de marche dans le detail commande
 V224 - Plani : detail sans poste ni heure, ordre VAN commande marche modele
+V225 - Suivi : largeur de la fenetre reduite d'un cinquieme
+V226 - Suivi : haut allege, base lue dans _CONFIG, logo a droite de la recherche
+V227 - Suivi : hauteur de la fenetre reduite d'un quart
+V228 - Suivi : onglets resserres, tableaux du bas remontes
+V229 - Suivi : boutons du milieu alignes a droite, logo centre au bord
+V230 - Suivi : boutons plus a droite, Export aligne, textes sur toute la largeur
+V231 - Suivi : boutons d'action en rose clair
+V232 - Boutons Lancer le traitement et Construire les PPTX en rose clair
+V233 - Drainer et Pre_compo : autres boutons en bleu clair de boost_export
+V234 - Maj_maquette : bouton Parcourir en bleu clair
+V235 - Drainer : ramassage, export CSV et auteurs en rose clair
+V236 - IHM principale : boutons en gris tres leger
+V237 - Maj_maquette et Pre_compo : bouton d'action sur toute la largeur
+V238 - DataDoc : Rechercher en rose, zones elargies, logo sur la recherche SOP
+V239 - Plani : heures proches colorees a l'ouverture du fichier
+V240 - Drainer et Plani : ecart de type Excel n'arrete plus le resultat
+V241 - boost_export : sommes des Qt positives et negatives separees
+V242 - Plani : lecture Q & A dans un Excel separe, le detail reste ecrit
+V243 - Plani : relit le Q & A avec l'Excel deja ouvert
+V244 - Plani : problemes Q & A du fichier local ecrits dans le journal
+V245 - Plani : chaque probleme Q & A est une ligne du journal
+V246 - Drainer : le pilotage local ne signale plus un ecart de type Excel
+V247 - Plani : base liaison par commande pour le HTML
+V248 - Drainer : base pilotage temporaire, roles par commande

@@ -83,6 +83,22 @@ function Get-LogColorForMessage {
     return [System.Drawing.Color]::Black
 }
 
+function Set-NonoBrowseButtonLook {
+    param([System.Windows.Forms.Control]$Parent)
+
+    $buttonBlue = [System.Drawing.Color]::FromArgb(230, 242, 252)
+    foreach ($control in @($Parent.Controls)) {
+        if ($control -is [System.Windows.Forms.Button] -and $control.Text -ne 'Construire les PPTX') {
+            $control.UseVisualStyleBackColor = $false
+            $control.BackColor = $buttonBlue
+            $control.FlatStyle = 'Standard'
+        }
+        if ($control.HasChildren) {
+            Set-NonoBrowseButtonLook -Parent $control
+        }
+    }
+}
+
 $dataDir = Join-Path $nonoRoot '_DATA'
 $defaultZip = Join-Path $dataDir 'RefServeur_EG.zip'
 if (-not (Test-Path -LiteralPath $defaultZip -PathType Leaf)) {
@@ -167,9 +183,11 @@ $browseFolder.Size = New-Object System.Drawing.Size(110, 27)
 
 $runButton = New-Object System.Windows.Forms.Button
 $runButton.Text = 'Construire les PPTX'
-$runButton.Location = New-Object System.Drawing.Point(136, 238)
-$runButton.Size = New-Object System.Drawing.Size(180, 32)
-$runButton.BackColor = [System.Drawing.Color]::LightBlue
+$runButton.Location = New-Object System.Drawing.Point(16, 238)
+$runButton.Size = New-Object System.Drawing.Size(748, 32)
+$runButton.UseVisualStyleBackColor = $false
+$runButton.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
+$runButton.FlatStyle = 'Standard'
 [void]$form.Controls.Add($runButton)
 
 $logLabel = New-Object System.Windows.Forms.Label
@@ -292,4 +310,5 @@ $runButton.Add_Click({
 
 Write-LogEntry -LogBox $logBox -Text 'Indiquez la base, l''export, le poste de sortie et le dossier.' -Color ([System.Drawing.Color]::Gray)
 
+Set-NonoBrowseButtonLook -Parent $form
 [void]$form.ShowDialog()
