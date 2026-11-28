@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Resout le chemin du fichier de configuration DataDoc (_CONFIG).
 

@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -23,7 +23,7 @@ function Add-LabeledControl {
     [void]$Parent.Controls.Add($label)
 
     $control = & $BuildControl
-    $control.Location = New-Object System.Drawing.Point(170, $Top)
+    $control.Location = New-Object System.Drawing.Point(250, $Top)
     [void]$Parent.Controls.Add($control)
 
     return $control
@@ -35,7 +35,12 @@ function Set-NonoGuiChromeLook {
     $buttonBlue = [System.Drawing.Color]::FromArgb(230, 242, 252)
     $Form.BackColor = [System.Drawing.Color]::White
 
+    $pending = New-Object System.Collections.Generic.Queue[System.Windows.Forms.Control]
     foreach ($control in @($Form.Controls)) {
+        $pending.Enqueue($control)
+    }
+    while ($pending.Count -gt 0) {
+        $control = $pending.Dequeue()
         if ($control -is [System.Windows.Forms.Button]) {
             $control.UseVisualStyleBackColor = $false
             $control.BackColor = $buttonBlue
@@ -43,6 +48,9 @@ function Set-NonoGuiChromeLook {
         }
         elseif ($control -is [System.Windows.Forms.PictureBox]) {
             $control.BackColor = [System.Drawing.Color]::White
+        }
+        foreach ($child in @($control.Controls)) {
+            $pending.Enqueue($child)
         }
     }
 }
@@ -106,7 +114,7 @@ $form.Text = 'Comparaison nomenclature V1 / V2 (Excel)'
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
-$form.ClientSize = New-Object System.Drawing.Size(760, 580)
+$form.ClientSize = New-Object System.Drawing.Size(820, 760)
 
 $iconPath = Join-Path $PSScriptRoot 'nono bleu.ico'
 if (Test-Path -LiteralPath $iconPath -PathType Leaf) {
@@ -144,8 +152,8 @@ $v1ArchiveLogo.Add_Click({
 })
 
 $v1Box = New-Object System.Windows.Forms.TextBox
-$v1Box.Width = 470
-$v1Box.Location = New-Object System.Drawing.Point(170, 20)
+$v1Box.Width = 450
+$v1Box.Location = New-Object System.Drawing.Point(250, 20)
 [void]$form.Controls.Add($v1Box)
 
 $v1ArchiveCheckbox.Add_CheckedChanged({
@@ -154,51 +162,117 @@ $v1ArchiveCheckbox.Add_CheckedChanged({
 
 $browseV1Button = New-Object System.Windows.Forms.Button
 $browseV1Button.Text = 'Parcourir...'
-$browseV1Button.Location = New-Object System.Drawing.Point(650, 20)
+$browseV1Button.Location = New-Object System.Drawing.Point(710, 20)
 $browseV1Button.Size = New-Object System.Drawing.Size(90, 27)
 [void]$form.Controls.Add($browseV1Button)
 
 $v2Box = Add-LabeledControl -Parent $form -LabelText 'Fichier V2 :' -Top 58 -BuildControl {
     $textBox = New-Object System.Windows.Forms.TextBox
-    $textBox.Width = 470
+    $textBox.Width = 450
     $textBox
 }
 
 $browseV2Button = New-Object System.Windows.Forms.Button
 $browseV2Button.Text = 'Parcourir...'
-$browseV2Button.Location = New-Object System.Drawing.Point(650, 58)
+$browseV2Button.Location = New-Object System.Drawing.Point(710, 58)
 $browseV2Button.Size = New-Object System.Drawing.Size(90, 27)
 [void]$form.Controls.Add($browseV2Button)
 
-$outputBox = Add-LabeledControl -Parent $form -LabelText 'Fichier de sortie :' -Top 96 -BuildControl {
+$evolPlanCheckbox = New-Object System.Windows.Forms.CheckBox
+$evolPlanCheckbox.Text = 'Evol_Plan'
+$evolPlanCheckbox.AutoSize = $true
+$evolPlanCheckbox.Location = New-Object System.Drawing.Point(16, 96)
+[void]$form.Controls.Add($evolPlanCheckbox)
+
+$evolPanel = New-Object System.Windows.Forms.Panel
+$evolPanel.Location = New-Object System.Drawing.Point(0, 128)
+$evolPanel.Size = New-Object System.Drawing.Size(820, 156)
+$evolPanel.BackColor = [System.Drawing.Color]::White
+$evolPanel.Visible = $false
+[void]$form.Controls.Add($evolPanel)
+
+$oldMarketBox = Add-LabeledControl -Parent $evolPanel -LabelText 'Dossier de l''ancien Marché :' -Top 4 -BuildControl {
     $textBox = New-Object System.Windows.Forms.TextBox
-    $textBox.Width = 470
+    $textBox.Width = 450
+    $textBox
+}
+$browseOldMarketButton = New-Object System.Windows.Forms.Button
+$browseOldMarketButton.Text = 'Parcourir...'
+$browseOldMarketButton.Location = New-Object System.Drawing.Point(710, 4)
+$browseOldMarketButton.Size = New-Object System.Drawing.Size(90, 27)
+[void]$evolPanel.Controls.Add($browseOldMarketButton)
+
+$newMarketBox = Add-LabeledControl -Parent $evolPanel -LabelText 'Dossier du nouveau Marché :' -Top 42 -BuildControl {
+    $textBox = New-Object System.Windows.Forms.TextBox
+    $textBox.Width = 450
+    $textBox
+}
+$browseNewMarketButton = New-Object System.Windows.Forms.Button
+$browseNewMarketButton.Text = 'Parcourir...'
+$browseNewMarketButton.Location = New-Object System.Drawing.Point(710, 42)
+$browseNewMarketButton.Size = New-Object System.Drawing.Size(90, 27)
+[void]$evolPanel.Controls.Add($browseNewMarketButton)
+
+$constitBox = Add-LabeledControl -Parent $evolPanel -LabelText 'Nom du fichier de constit :' -Top 80 -BuildControl {
+    $textBox = New-Object System.Windows.Forms.TextBox
+    $textBox.Width = 550
     $textBox
 }
 
+$defaultEvolModel = ''
+try {
+    $compareConfig = Get-CompareConfig
+    if ($null -ne $compareConfig.EvolPlanModelPath) {
+        $defaultEvolModel = [string]$compareConfig.EvolPlanModelPath
+    }
+}
+catch {
+    $defaultEvolModel = ''
+}
+$evolModelBox = Add-LabeledControl -Parent $evolPanel -LabelText 'Fichier modèle EvolPlan :' -Top 118 -BuildControl {
+    $textBox = New-Object System.Windows.Forms.TextBox
+    $textBox.Width = 450
+    $textBox.Text = $defaultEvolModel
+    $textBox
+}
+$browseEvolModelButton = New-Object System.Windows.Forms.Button
+$browseEvolModelButton.Text = 'Parcourir...'
+$browseEvolModelButton.Location = New-Object System.Drawing.Point(710, 118)
+$browseEvolModelButton.Size = New-Object System.Drawing.Size(90, 27)
+[void]$evolPanel.Controls.Add($browseEvolModelButton)
+
+$outputLabel = New-Object System.Windows.Forms.Label
+$outputLabel.Text = 'Fichier de sortie :'
+$outputLabel.AutoSize = $true
+$outputLabel.Location = New-Object System.Drawing.Point(16, 138)
+[void]$form.Controls.Add($outputLabel)
+$outputBox = New-Object System.Windows.Forms.TextBox
+$outputBox.Width = 450
+$outputBox.Location = New-Object System.Drawing.Point(250, 134)
+[void]$form.Controls.Add($outputBox)
 $browseOutputButton = New-Object System.Windows.Forms.Button
 $browseOutputButton.Text = 'Parcourir...'
-$browseOutputButton.Location = New-Object System.Drawing.Point(650, 96)
+$browseOutputButton.Location = New-Object System.Drawing.Point(710, 134)
 $browseOutputButton.Size = New-Object System.Drawing.Size(90, 27)
 [void]$form.Controls.Add($browseOutputButton)
 
 $infoLabel = New-Object System.Windows.Forms.Label
-$infoLabel.Text = 'Un fichier V1 et un fichier V2 (.xlsx, 1re feuille). Case archive a droite de V1 : le V1 est un fichier .csv.'
+$infoLabel.Text = "Un fichier V1 et un fichier V2 (.xlsx, 1re feuille). Case archive à droite de V1 : le V1 est un fichier .csv. Evol_Plan dépose les chemins dans le modèle et le résultat dans l'onglet exportFICCON_R."
 $infoLabel.AutoSize = $false
-$infoLabel.Width = 640
-$infoLabel.Height = 36
-$infoLabel.Location = New-Object System.Drawing.Point(16, 134)
+$infoLabel.Width = 730
+$infoLabel.Height = 48
+$infoLabel.Location = New-Object System.Drawing.Point(16, 248)
 [void]$form.Controls.Add($infoLabel)
 
 $runButton = New-Object System.Windows.Forms.Button
 $runButton.Text = 'Lancer le traitement'
-$runButton.Location = New-Object System.Drawing.Point(16, 180)
-$runButton.Size = New-Object System.Drawing.Size(724, 32)
+$runButton.Location = New-Object System.Drawing.Point(16, 304)
+$runButton.Size = New-Object System.Drawing.Size(788, 32)
 [void]$form.Controls.Add($runButton)
 
 $logoBox = New-Object System.Windows.Forms.PictureBox
 $logoBox.Size = New-Object System.Drawing.Size(30, 30)
-$logoBox.Location = New-Object System.Drawing.Point(680, 137)
+$logoBox.Location = New-Object System.Drawing.Point(760, 248)
 $logoBox.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
 $logoBox.Cursor = [System.Windows.Forms.Cursors]::Help
 $logoBox.BackColor = $form.BackColor
@@ -220,17 +294,20 @@ $script:AppToolTip.InitialDelay = 200
 $script:AppToolTip.SetToolTip($logoBox, 'Réalisé par Franck Ginhoux')
 $script:AppToolTip.SetToolTip($v1ArchiveCheckbox, 'Cocher : V1 est un fichier .csv (archive). Decoche (defaut) : V1 est un fichier .xlsx.')
 $script:AppToolTip.SetToolTip($v1ArchiveLogo, 'Archive V1 : cocher la case a gauche pour selectionner un fichier .csv.')
+$script:AppToolTip.SetToolTip($evolPlanCheckbox, "Dépose l'ancien marché en B1, le nouveau en B2, le nom du constit en B3, et le résultat dans l'onglet exportFICCON_R.")
+$script:AppToolTip.SetToolTip($constitBox, "Nom du fichier seulement. Il est écrit en B3 de l'onglet EvolPlans.")
+$script:AppToolTip.SetToolTip($evolModelBox, "Classeur modèle .xlsm. Le fichier de sortie en est une copie complétée.")
 
 $logLabel = New-Object System.Windows.Forms.Label
 $logLabel.Text = 'Journal :'
 $logLabel.AutoSize = $true
-$logLabel.Location = New-Object System.Drawing.Point(16, 226)
+$logLabel.Location = New-Object System.Drawing.Point(16, 348)
 [void]$form.Controls.Add($logLabel)
 
 $logBox = New-Object System.Windows.Forms.RichTextBox
 $logBox.ReadOnly = $true
-$logBox.Location = New-Object System.Drawing.Point(16, 248)
-$logBox.Size = New-Object System.Drawing.Size(724, 312)
+$logBox.Location = New-Object System.Drawing.Point(16, 370)
+$logBox.Size = New-Object System.Drawing.Size(788, 370)
 $logBox.BackColor = [System.Drawing.Color]::White
 $logBox.Font = New-Object System.Drawing.Font('Consolas', 9)
 [void]$form.Controls.Add($logBox)
@@ -238,6 +315,7 @@ $logBox.Font = New-Object System.Drawing.Font('Consolas', 9)
 function Invoke-GuiCompare {
     param([bool]$PreviewOnly)
 
+    Update-OutputFileExtension
     $outputPath = $outputBox.Text.Trim()
 
     try {
@@ -259,7 +337,8 @@ function Invoke-GuiCompare {
     }
 
     if (-not $PreviewOnly -and [string]::IsNullOrWhiteSpace($outputPath)) {
-        [System.Windows.Forms.MessageBox]::Show('Veuillez sélectionner un fichier de sortie (.xlsx).', 'Information', 'OK', 'Information') | Out-Null
+        $outputKind = if ($evolPlanCheckbox.Checked) { '.xlsm' } else { '.xlsx' }
+        [System.Windows.Forms.MessageBox]::Show("Veuillez sélectionner un fichier de sortie ($outputKind).", 'Information', 'OK', 'Information') | Out-Null
         return
     }
 
@@ -280,9 +359,21 @@ function Invoke-GuiCompare {
     }
 
     try {
+        $evolModelPath = ''
+        $oldMarketPath = ''
+        $newMarketPath = ''
+        $constitName = ''
+        if ($evolPlanCheckbox.Checked) {
+            $evolModelPath = $evolModelBox.Text.Trim()
+            $oldMarketPath = $oldMarketBox.Text.Trim()
+            $newMarketPath = $newMarketBox.Text.Trim()
+            $constitName = $constitBox.Text.Trim()
+        }
         $result = Invoke-NomenclatureCompare -V1Path $v1Paths -V2Path $v2Paths -OutputPath $outputPath `
             -HasHeader:$true -PreviewOnly:$PreviewOnly `
-            -V1Archive:$v1ArchiveCheckbox.Checked -ProgressCallback $progress
+            -V1Archive:$v1ArchiveCheckbox.Checked `
+            -OldMarketPath $oldMarketPath -NewMarketPath $newMarketPath `
+            -ConstitPath $constitName -EvolPlanModelPath $evolModelPath -ProgressCallback $progress
 
         Show-CompareResult -LogBox $logBox -Result $result
         Write-LogEntry -LogBox $logBox -Text 'Termine.' -Color ([System.Drawing.Color]::DarkGreen)
@@ -337,17 +428,91 @@ $browseV2Button.Add_Click({
         if ([string]::IsNullOrWhiteSpace($outputBox.Text)) {
             $directory = Split-Path -Parent $path
             $name = [System.IO.Path]::GetFileNameWithoutExtension($path)
-            $outputBox.Text = Join-Path $directory "$name`_compare.xlsx"
+            $outputExtension = if ($evolPlanCheckbox.Checked) { 'xlsm' } else { 'xlsx' }
+            $outputBox.Text = Join-Path $directory "$name`_compare.$outputExtension"
         }
     }
 })
 
+function Show-FolderDialog {
+    param([string]$Description)
+    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dialog.Description = $Description
+    $dialog.ShowNewFolderButton = $false
+    if ($dialog.ShowDialog() -eq 'OK') {
+        return $dialog.SelectedPath
+    }
+    return $null
+}
+
+$browseOldMarketButton.Add_Click({
+    $path = Show-FolderDialog -Description 'Dossier de l''ancien marché'
+    if ($null -ne $path) { $oldMarketBox.Text = $path }
+})
+
+$browseNewMarketButton.Add_Click({
+    $path = Show-FolderDialog -Description 'Dossier du nouveau marché'
+    if ($null -ne $path) { $newMarketBox.Text = $path }
+})
+
+$browseEvolModelButton.Add_Click({
+    $path = Show-ExcelOpenDialog -Title 'Sélectionner le modèle EvolPlan (.xlsm)' -Filter 'Classeurs Excel (*.xlsm)|*.xlsm|Tous les fichiers (*.*)|*.*'
+    if ($null -ne $path) { $evolModelBox.Text = $path }
+})
+
+function Update-CompareLayout {
+    $top = 134
+    if ($evolPlanCheckbox.Checked) {
+        $evolPanel.Visible = $true
+        $evolPanel.Top = 128
+        $top = $evolPanel.Bottom + 12
+    }
+    else {
+        $evolPanel.Visible = $false
+    }
+    $outputLabel.Top = $top + 4
+    $outputBox.Top = $top
+    $browseOutputButton.Top = $top
+    $top += 42
+    $infoLabel.Top = $top
+    $logoBox.Top = $top
+    $top += 56
+    $runButton.Top = $top
+    $top += 44
+    $logLabel.Top = $top
+    $top += 22
+    $logBox.Top = $top
+    $logBox.Height = [Math]::Max(120, $form.ClientSize.Height - $top - 16)
+}
+
+function Update-OutputFileExtension {
+    $text = $outputBox.Text.Trim()
+    if ([string]::IsNullOrWhiteSpace($text)) {
+        return
+    }
+    $extension = if ($evolPlanCheckbox.Checked) { '.xlsm' } else { '.xlsx' }
+    if ([System.IO.Path]::GetExtension($text) -ine $extension) {
+        $outputBox.Text = [System.IO.Path]::ChangeExtension($text, $extension)
+    }
+}
+
+$evolPlanCheckbox.Add_CheckedChanged({
+    Update-OutputFileExtension
+    Update-CompareLayout
+})
+
 $browseOutputButton.Add_Click({
     $dialog = New-Object System.Windows.Forms.SaveFileDialog
-    $dialog.Filter = 'Fichiers Excel (*.xlsx)|*.xlsx|Tous les fichiers (*.*)|*.*'
+    if ($evolPlanCheckbox.Checked) {
+        $dialog.Filter = 'Classeurs Excel (*.xlsm)|*.xlsm|Tous les fichiers (*.*)|*.*'
+        $dialog.DefaultExt = 'xlsm'
+    }
+    else {
+        $dialog.Filter = 'Fichiers Excel (*.xlsx)|*.xlsx|Tous les fichiers (*.*)|*.*'
+        $dialog.DefaultExt = 'xlsx'
+    }
     $dialog.Title = 'Choisir le fichier Excel de sortie'
     $dialog.OverwritePrompt = $true
-    $dialog.DefaultExt = 'xlsx'
     $dialog.AddExtension = $true
     if (-not [string]::IsNullOrWhiteSpace($v2Box.Text)) {
         $dialog.InitialDirectory = Split-Path -Parent $v2Box.Text
@@ -365,4 +530,5 @@ Set-NonoGuiChromeLook -Form $form
 $runButton.UseVisualStyleBackColor = $false
 $runButton.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
 $runButton.FlatStyle = 'Standard'
+Update-CompareLayout
 [void]$form.ShowDialog()

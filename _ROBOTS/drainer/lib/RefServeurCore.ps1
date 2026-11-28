@@ -27,7 +27,7 @@ function Build-SearchIndexes {
         }
 
         foreach ($Page in $Entry.Pages) {
-            # Extraire les valeurs des rÃ©fÃ©rences pour stocker uniquement les strings
+            # Extraire les valeurs des références pour stocker uniquement les strings
             $pageRefs = @($Page.References)
             $ReferenceValues = @($pageRefs | ForEach-Object { $_.Value })
             
@@ -40,7 +40,7 @@ function Build-SearchIndexes {
                 Auteur = $Entry.Auteur
                 PageName = $Page.Name
                 References = $ReferenceValues  # Stocker les valeurs uniquement pour la recherche
-                ReferenceDetails = $Page.References  # Garder les dÃ©tails (Value+Type) pour les affichages
+                ReferenceDetails = $Page.References  # Garder les détails (Value+Type) pour les affichages
                 PageNumber = if ($Page.Name -match 'slide(\d+)') { [int]$Matches[1] } else { 0 }
             }
 
@@ -67,15 +67,15 @@ function Build-SearchIndexes {
 
 <#
 .SYNOPSIS
-    Extrait les rÃ©fÃ©rences de tous les fichiers PPTX dans une arborescence
+    Extrait les références de tous les fichiers PPTX dans une arborescence
 
 .DESCRIPTION
-    Parcourt rÃ©cursivement l'arborescence et cherche tous les fichiers PPTX
+    Parcourt récursivement l'arborescence et cherche tous les fichiers PPTX
     dans les chemins: [Affaires]\01-Dossiers ligne EL-EG\LIGNE EG0\[PostesTravail]\*.pptx
-    Traite chaque fichier et gÃ©nÃ¨re un unique fichier XML de sortie
+    Traite chaque fichier et génère un unique fichier XML de sortie
 
 .PARAMETER RootPath
-    Chemin racine de dÃ©part (ex: D:\W\Iveco\serveur)
+    Chemin racine de départ (ex: D:\W\Iveco\serveur)
 
 .PARAMETER OutputFile
     Chemin complet du fichier XML de sortie (optionnel)
@@ -92,22 +92,22 @@ function Export-PptxReferencesFromTree {
         [string]$ReferenceRegexPattern = '[THRS]?\d{5,10}'
     )
 
-    # Enregistrer l'heure de dÃ©part
+    # Enregistrer l'heure de départ
     $StartTime = Get-Date
 
-    # VÃ©rifier que le chemin existe
+    # Vérifier que le chemin existe
     if (-not (Test-Path -Path $RootPath)) {
         Write-Host "Erreur: Le chemin '$RootPath' n'existe pas" -ForegroundColor Red
         return
     }
 
-    # Normaliser SubPathStructures (peut Ãªtre null ou vide)
+    # Normaliser SubPathStructures (peut être null ou vide)
     $SubPathStructures = @($SubPathStructures | Where-Object { $null -ne $_ })
     if ($SubPathStructures.Count -eq 0) {
         $SubPathStructures = @("")
     }
 
-    # DÃ©terminer le fichier de sortie (format CLIXML uniquement)
+    # Déterminer le fichier de sortie (format CLIXML uniquement)
     if ([string]::IsNullOrEmpty($OutputFile)) {
         $OutputFile = Join-Path -Path $RootPath -ChildPath "References_Extraites.clixml"
     } else {
@@ -121,7 +121,7 @@ function Export-PptxReferencesFromTree {
     Write-Host "Sous-chemins a scruter: $($SubPathStructures -join ', ')" -ForegroundColor DarkCyan
     Write-Host "Sortie (ZIP): $ZipOutputPath" -ForegroundColor DarkCyan
 
-    # CrÃ©er le fichier XML de sortie principal
+    # Créer le fichier XML de sortie principal
     $XmlOutput = New-Object System.Xml.XmlDocument
     $Root = $XmlOutput.CreateElement("References")
     $XmlOutput.AppendChild($Root) | Out-Null
@@ -132,7 +132,7 @@ function Export-PptxReferencesFromTree {
     try {
         Write-Host "Recherche des dossiers Affaires (SA, SB)..." -ForegroundColor DarkYellow
         
-        # Ã‰tape 1: Chercher les dossiers Affaires (terminant par SA ou SB)
+        # Étape 1: Chercher les dossiers Affaires (terminant par SA ou SB)
         $AffairesFolders = @(Get-ChildItem -Path $RootPath -Directory -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -match '(SA|SB)$' })
         
@@ -144,29 +144,29 @@ function Export-PptxReferencesFromTree {
         Write-Host "  - $($AffairesFolders.Count) dossier(s) Affaire trouve(s)" -ForegroundColor DarkCyan
         Write-Host ""
         
-        # Ã‰tape 2: Pour chaque Affaire, chercher dans chaque sous-chemin
+        # Étape 2: Pour chaque Affaire, chercher dans chaque sous-chemin
         foreach ($AffaireFolder in $AffairesFolders) {
             Write-Host "Exploration Affaire: $($AffaireFolder.Name)" -ForegroundColor DarkCyan
             
-            # ItÃ©rer sur chaque sous-chemin Ã  scruter
+            # Itérer sur chaque sous-chemin à scruter
             foreach ($SubPath in $SubPathStructures) {
                 # Construire le chemin vers les dossiers postes
                 if ([string]::IsNullOrEmpty($SubPath)) {
                     # Si SubPath est vide, chercher directement dans le dossier d'affaires
                     $PostesPath = $AffaireFolder.FullName
                 } else {
-                    # Sinon, utiliser le chemin spÃ©cifiÃ©
+                    # Sinon, utiliser le chemin spécifié
                     $PostesPath = Join-Path -Path $AffaireFolder.FullName -ChildPath $SubPath
                 }
                 
                 if (Test-Path -Path $PostesPath) {
-                    # Ã‰tape 3: Chercher les dossiers de postes (1er niveau, pas rÃ©cursif)
+                    # Étape 3: Chercher les dossiers de postes (1er niveau, pas récursif)
                     $PostesFolders = @(Get-ChildItem -Path $PostesPath -Directory -ErrorAction SilentlyContinue)
                     
                     foreach ($PosteFolder in $PostesFolders) {
                         Write-Host "  Poste: $($PosteFolder.Name) [Structure: $SubPath]" -ForegroundColor DarkGray
                         
-                        # Ã‰tape 4: Chercher les fichiers .pptx dans ce dossier (pas rÃ©cursif)
+                        # Étape 4: Chercher les fichiers .pptx dans ce dossier (pas récursif)
                         $FilesInPoste = @(Get-ChildItem -Path $PosteFolder.FullName -Filter "*.pptx" -ErrorAction SilentlyContinue)
                         
                         if ($FilesInPoste.Count -gt 0) {
@@ -178,12 +178,12 @@ function Export-PptxReferencesFromTree {
                             Write-Host "      [$TotalFiles] Traitement: $($PptxFile.Name)" -ForegroundColor DarkGray
 
                             try {
-                                # RÃ©cupÃ©rer le propriÃ©taire du fichier une seule fois
+                                # Récupérer le propriétaire du fichier une seule fois
                                 $Owner = ""
                                 try {
                                     $Acl = Get-Acl -Path $PptxFile.FullName
                                     $Owner = $Acl.Owner
-                                    # Extraire uniquement le nom d'utilisateur (aprÃ¨s le \)
+                                    # Extraire uniquement le nom d'utilisateur (après le \)
                                     if ($Owner -match '\\(.+)$') {
                                         $Owner = $Matches[1]
                                     }
@@ -197,7 +197,7 @@ function Export-PptxReferencesFromTree {
                                 $ZipArchive = [System.IO.Compression.ZipFile]::OpenRead($PptxFile.FullName)
                                 
                                 try {
-                                    # RÃ©cupÃ©rer les fichiers XML des slides directement depuis l'archive
+                                    # Récupérer les fichiers XML des slides directement depuis l'archive
                                     $SlidesEntries = @($ZipArchive.Entries | Where-Object { $_.FullName -like "ppt/slides/slide*.xml" })
                                     
                                     # Collecter tous les slides du fichier PPTX
@@ -211,28 +211,28 @@ function Export-PptxReferencesFromTree {
                                             $XmlContent.Load($Stream)
                                             $Stream.Close()
                                             
-                                            # RÃ©cupÃ©rer tous les nÅ“uds <a:r> (run) avec gestion du namespace
+                                            # Récupérer tous les nœuds <a:r> (run) avec gestion du namespace
                                             $NamespaceManager = New-Object System.Xml.XmlNamespaceManager($XmlContent.NameTable)
                                             $NamespaceManager.AddNamespace("a", "http://schemas.openxmlformats.org/drawingml/2006/main")
                                             $RunNodes = @($XmlContent.SelectNodes("//a:r", $NamespaceManager))
                                             
-                                            # Collecter toutes les rÃ©fÃ©rences de ce slide avec leur type
+                                            # Collecter toutes les références de ce slide avec leur type
                                             $SlideReferences = @()
                                             foreach ($RunNode in $RunNodes) {
-                                                # RÃ©cupÃ©rer le texte du nÅ“ud <a:t>
+                                                # Récupérer le texte du nœud <a:t>
                                                 $TextNode = $RunNode.SelectSingleNode("a:t", $NamespaceManager)
                                                 if (-not $TextNode) { continue }
                                                 
                                                 $Text = $TextNode.InnerText.Trim()
                                                 
-                                                # Chercher toutes les rÃ©fÃ©rences dans le texte (pattern depuis config)
+                                                # Chercher toutes les références dans le texte (pattern depuis config)
                                                 $References = [regex]::Matches($Text, $ReferenceRegexPattern)
                                                 
                                                 foreach ($RefMatch in $References) {
                                                     $Reference = $RefMatch.Value
                                                     
-                                                    # DÃ©terminer le type de rÃ©fÃ©rence (S ou H)
-                                                    $RefType = "H"  # DÃ©faut
+                                                    # Déterminer le type de référence (S ou H)
+                                                    $RefType = "H"  # Défaut
                                                     $RunPrNode = $RunNode.SelectSingleNode("a:rPr", $NamespaceManager)
                                                     if ($RunPrNode) {
                                                         $SolidFillNode = $RunPrNode.SelectSingleNode("a:solidFill", $NamespaceManager)
@@ -253,7 +253,7 @@ function Export-PptxReferencesFromTree {
                                                 }
                                             }
                                             
-                                            # Ajouter les donnÃ©es du slide Ã  la collection si des rÃ©fÃ©rences ont Ã©tÃ© trouvÃ©es
+                                            # Ajouter les données du slide à la collection si des références ont été trouvées
                                             if ($SlideReferences.Count -gt 0) {
                                                 $AllSlidesData += , @{
                                                     Name = $SlideEntry.Name
@@ -267,7 +267,7 @@ function Export-PptxReferencesFromTree {
                                         }
                                     }
                                     
-                                    # Si des rÃ©fÃ©rences ont Ã©tÃ© trouvÃ©es dans ce fichier PPTX, crÃ©er une seule entrÃ©e
+                                    # Si des références ont été trouvées dans ce fichier PPTX, créer une seule entrée
                                     if ($AllSlidesData.Count -gt 0) {
                                         $AffaireNom = $AffaireFolder.Name
                                         $PosteNom = $PosteFolder.Name
@@ -298,7 +298,7 @@ function Export-PptxReferencesFromTree {
                                         $OwnerElem.InnerText = $Owner
                                         $Entry.AppendChild($OwnerElem) | Out-Null
                                         
-                                        # CrÃ©er la balise <Pages> contenant tous les slides de ce fichier
+                                        # Créer la balise <Pages> contenant tous les slides de ce fichier
                                         $PagesElem = $XmlOutput.CreateElement("Pages")
                                         foreach ($SlideData in $AllSlidesData) {
                                             $PageElem = $XmlOutput.CreateElement("Page")
@@ -307,7 +307,7 @@ function Export-PptxReferencesFromTree {
                                             $PageNameElem.InnerText = $SlideData.Name
                                             $PageElem.AppendChild($PageNameElem) | Out-Null
                                             
-                                            # CrÃ©er la balise <References> pour ce slide
+                                            # Créer la balise <References> pour ce slide
                                             $ReferencesElem = $XmlOutput.CreateElement("References")
                                             foreach ($Ref in $SlideData.References) {
                                                 $RefElem = $XmlOutput.CreateElement("Reference")
@@ -349,7 +349,7 @@ function Export-PptxReferencesFromTree {
         
         Write-Host ""
         
-        # Convertir les donnÃ©es XML en PowerShell Objects
+        # Convertir les données XML en PowerShell Objects
         Write-Host "Conversion en format CLIXML PowerShell..." -ForegroundColor DarkYellow
         $AllEntries = @($XmlOutput.SelectNodes("//Entree") | ForEach-Object {
             $Entry = $_
@@ -386,8 +386,8 @@ function Export-PptxReferencesFromTree {
             }
         })
 
-        # CrÃ©er les index en mÃ©moire et sauvegarder une base prÃ©-indexÃ©e
-        # (le temps de crÃ©ation des index est absorbÃ© ici, en tÃ¢che de fond)
+        # Créer les index en mémoire et sauvegarder une base pré-indexée
+        # (le temps de création des index est absorbé ici, en tâche de fond)
         Write-Host "Creation des index et sauvegarde base pre-indexee..." -ForegroundColor DarkYellow
         $SearchIndex = Build-SearchIndexes -AllEntries $AllEntries
         $SearchIndex.IndexVersion = 1  # Marqueur pour New-SearchIndex (format pre-indexe)
@@ -396,7 +396,7 @@ function Export-PptxReferencesFromTree {
         $FileSizeClixml = (Get-Item $OutputFile).Length / 1MB
         Write-Host "  - Taille CLIXML: $([math]::Round($FileSizeClixml, 2)) MB" -ForegroundColor DarkCyan
 
-        # Compresser le .clixml en ZIP et supprimer le fichier non compressÃ©
+        # Compresser le .clixml en ZIP et supprimer le fichier non compressé
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $ZipPath = [System.IO.Path]::ChangeExtension($OutputFile, "zip")
         $ClixmlName = [System.IO.Path]::GetFileName($OutputFile)
@@ -416,7 +416,7 @@ function Export-PptxReferencesFromTree {
         
         Write-Host ""
         
-        # Calculer le temps Ã©coulÃ©
+        # Calculer le temps écoulé
         $EndTime = Get-Date
         $Duration = $EndTime - $StartTime
         
@@ -430,7 +430,7 @@ function Export-PptxReferencesFromTree {
         Write-Host "Erreur lors du traitement: $_" -ForegroundColor Red
     }
     finally {
-        # Aucun nettoyage nÃ©cessaire (lecture directe sans extraction)
+        # Aucun nettoyage nécessaire (lecture directe sans extraction)
     }
 }
 

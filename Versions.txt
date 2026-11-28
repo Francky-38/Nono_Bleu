@@ -127,7 +127,7 @@ V126 - Histo_PP : journal deplace vers _DATA\EXPORTS\HistoPP.csv
 V127 - compare_export : valeurs numeriques du CSV archive comparees comme des nombres
 V128 - Maj_maquette : recherche Masque_mdl insensible a la casse ; un seul masque = repli ; erreur liste les noms presents
 V129 - Drainer SOPT : flag lignes vides (SOP sans ref, off par defaut) ; versions *_NNN, derniere seulement
-V130 - Drainer SOPT : source Fichier CSV (KY, N° SOP, Indice) en plus du dossier / URL ; CSV par defaut, chemin dans _CONFIG\sopt.ps1
+V130 - Drainer SOPT : source Fichier CSV (KY, N?? SOP, Indice) en plus du dossier / URL ; CSV par defaut, chemin dans _CONFIG\sopt.ps1
 V131 - Drainer SOPT : KY = references separees par des virgules ; nom PPTX = SOP_indice3.pptx ; colonne Date d'application (veille du ramassage si source URL)
 V132 - Drainer SOPT : par SOP, garder les dates d'application futures et la derniere date deja passee
 V133 - Drainer SOPT : sans date d'application (ramasse URL), garder le dernier indice
@@ -167,7 +167,7 @@ V166 - Plani_prod : rapport des fichiers sous le tableau, au survol de la cellul
 V167 - Plani_prod : fenetre Maj_Plani avec journal des actions et de la ramasse
 V168 - Plani_prod : titre Traction Lignes, date du jour en plus petit
 V169 - Plani_prod : recherche et ramasse sur les 8 premiers caracteres du VAN
-V170 - Plani_prod : cellule cliquée en jaune, détail du bas seulement au clic
+V170 - Plani_prod : cellule cliqu??e en jaune, d??tail du bas seulement au clic
 V171 - Plani_prod : plus d'infobulle, tableau PowerPoint et auteurs sous le planning
 V172 - EXPORTS : Postes.csv, dossier et sous-dossier de l'arbo EL-EG
 V173 - EXPORTS : PostesGX.csv, meme liste pour l'arbo GX
@@ -246,3 +246,29 @@ V245 - Plani : chaque probleme Q & A est une ligne du journal
 V246 - Drainer : le pilotage local ne signale plus un ecart de type Excel
 V247 - Plani : base liaison par commande pour le HTML
 V248 - Drainer : base pilotage temporaire, roles par commande
+V249 - Drainer : date Entree EL du pilotage sur chaque commande
+V250 - Plani : demandeur du Q & A dans le HTML
+V251 - Plani : en-tete du tableau des problemes
+V252 - Plani : onglet Pilot des entrees EL a venir
+
+V253 - Drainer : encodage du script retabli pour le lancement depuis l'IHM
+V254 - Suivi commandes : encodage du script retabli pour les accents
+V255 - Plani : lecture des cellules Q & A si la copie n'est pas un zip
+V256 - DataDoc : tri initial des references par date puis par page
+V257 - DataDoc : critere Cmd(s) et bilan des commandes trouvees
+V258 - Drainer et Plani : classeurs serveur en lecture seule, fermes sans enregistrement
+V259 - Plani : une cellule Q & A ne reprend plus toute la colonne
+V260 - Drainer : nom du client depuis la colonne 4 d'Export clients
+V261 - Scripts : UTF-8 avec marque pour afficher les accents
+V262 - Compare export : onglet INDICE_PLAN et colonne Plan
+V263 - Compare export : constit a cote des plans, onglet decomposition_dossier
+V264 - Suivi commandes : case VAN plus petit decochee par defaut
+V265 - Test : onglet Evol plan, correspondances CY et Plan
+V266 - Compare export : premiere occurrence de FLF pour le CY
+V267 - Test : onglet Evol plan en premier
+V268 - Test : dossier marche et constit par defaut
+V269 - Test : onglet Evol plan affiche en premier
+V270 - Compare export : reference apres FLF jusqu'au premier espace
+V271 - Test : EvolPlans, ancien marche et colonnes de plans
+V272 - Compare export : coche Evol_Plan et modele xlsm
+V273 - Compare export : sortie xlsm si Evol_Plan est coche

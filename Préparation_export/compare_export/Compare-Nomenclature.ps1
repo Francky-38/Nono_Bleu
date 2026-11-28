@@ -31,7 +31,15 @@ param(
 
     [switch]$CleanFic,
 
-    [switch]$V1Archive
+    [switch]$V1Archive,
+
+    [string]$OldMarketPath = '',
+
+    [string]$NewMarketPath = '',
+
+    [string]$ConstitPath = '',
+
+    [string]$EvolPlanModelPath = ''
 )
 
 Set-StrictMode -Version Latest
@@ -41,7 +49,9 @@ $ErrorActionPreference = 'Stop'
 
 if ($PSCmdlet.ShouldProcess($OutputPath, 'Comparer les nomenclatures V1 et V2')) {
     $result = Invoke-NomenclatureCompare -V1Path $V1Path -V2Path $V2Path -OutputPath $OutputPath `
-        -HasHeader $HasHeader -PreviewOnly:$WhatIfPreference -CleanFic:$CleanFic -V1Archive:$V1Archive
+        -HasHeader $HasHeader -PreviewOnly:$WhatIfPreference -CleanFic:$CleanFic -V1Archive:$V1Archive `
+        -OldMarketPath $OldMarketPath -NewMarketPath $NewMarketPath -ConstitPath $ConstitPath `
+        -EvolPlanModelPath $EvolPlanModelPath
 
     foreach ($warning in $result.Warnings) {
         Write-Warning $warning

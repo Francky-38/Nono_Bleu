@@ -15,7 +15,7 @@ using System.Xml;
 
 namespace Nono {
     public static class XlsxMemoryIO {
-        public const string Version = "mem-v11";
+        public const string Version = "mem-v14";
         public static List<string[]> ReadFirstSheet(byte[] xlsxBytes, int columnCount) {
             return ReadFirstSheet(xlsxBytes, columnCount, false);
         }
@@ -29,6 +29,24 @@ namespace Nono {
                 var shared = ReadSharedStrings(zip);
                 var sheetPath = GetFirstSheetPath(zip);
                 return ReadSheet(zip, sheetPath, shared, columnCount, preferFormula);
+            }
+        }
+
+        public static List<string[]> ReadNamedSheet(byte[] xlsxBytes, string sheetName, int columnCount) {
+            if (xlsxBytes == null || xlsxBytes.Length == 0) {
+                throw new ArgumentException("Fichier Excel vide.");
+            }
+            if (string.IsNullOrWhiteSpace(sheetName)) {
+                throw new ArgumentException("Nom d'onglet vide.");
+            }
+            using (var ms = new MemoryStream(xlsxBytes, false))
+            using (var zip = new ZipArchive(ms, ZipArchiveMode.Read, true)) {
+                var shared = ReadSharedStrings(zip);
+                var sheetPath = GetNamedSheetPath(zip, sheetName);
+                if (string.IsNullOrEmpty(sheetPath)) {
+                    throw new InvalidOperationException("Onglet introuvable : " + sheetName);
+                }
+                return ReadSheet(zip, sheetPath, shared, columnCount, false);
             }
         }
 
@@ -102,6 +120,138 @@ namespace Nono {
                 }
                 return ms.ToArray();
             }
+        }
+
+        public static byte[] WriteNamedSheet(string sheetName, IEnumerable rows, int columnCount) {
+            if (string.IsNullOrWhiteSpace(sheetName)) { sheetName = "Sheet1"; }
+            var sharedMap = new Dictionary<string, int>();
+            var sharedList = new List<string>();
+            string sheet = BuildWorksheetXml(rows, columnCount, sharedMap, sharedList);
+            var sst = new StringBuilder();
+            sst.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+            sst.Append("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"").Append(sharedList.Count).Append("\" uniqueCount=\"").Append(sharedList.Count).Append("\">");
+            for (int i = 0; i < sharedList.Count; i++) {
+                sst.Append("<si><t xml:space=\"preserve\">").Append(XmlEscape(sharedList[i])).Append("</t></si>");
+            }
+            sst.Append("</sst>");
+            string workbookXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets>"
+                + "<sheet name=\"" + XmlEscape(sheetName) + "\" sheetId=\"1\" r:id=\"rId1\"/>"
+                + "</sheets></workbook>";
+            using (var ms = new MemoryStream()) {
+                using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true)) {
+                    WriteZipText(zip, "[Content_Types].xml", ContentTypes);
+                    WriteZipText(zip, "_rels/.rels", RootRels);
+                    WriteZipText(zip, "xl/workbook.xml", workbookXml);
+                    WriteZipText(zip, "xl/_rels/workbook.xml.rels", WorkbookRels);
+                    WriteZipText(zip, "xl/worksheets/sheet1.xml", sheet);
+                    WriteZipText(zip, "xl/sharedStrings.xml", sst.ToString());
+                    WriteZipText(zip, "xl/styles.xml", StylesXml);
+                }
+                return ms.ToArray();
+            }
+        }
+
+        public static byte[] WriteTwoSheets(string firstName, IEnumerable firstRows, int firstColumnCount, string secondName, IEnumerable secondRows, int secondColumnCount) {
+            var sharedMap = new Dictionary<string, int>();
+            var sharedList = new List<string>();
+            string sheet1 = BuildWorksheetXml(firstRows, firstColumnCount, sharedMap, sharedList);
+            string sheet2 = BuildWorksheetXml(secondRows, secondColumnCount, sharedMap, sharedList);
+
+            var sst = new StringBuilder();
+            sst.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+            sst.Append("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"").Append(sharedList.Count).Append("\" uniqueCount=\"").Append(sharedList.Count).Append("\">");
+            for (int i = 0; i < sharedList.Count; i++) {
+                sst.Append("<si><t xml:space=\"preserve\">").Append(XmlEscape(sharedList[i])).Append("</t></si>");
+            }
+            sst.Append("</sst>");
+
+            string workbookXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets>"
+                + "<sheet name=\"" + XmlEscape(firstName) + "\" sheetId=\"1\" r:id=\"rId1\"/>"
+                + "<sheet name=\"" + XmlEscape(secondName) + "\" sheetId=\"2\" r:id=\"rId4\"/>"
+                + "</sheets></workbook>";
+            string workbookRels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>"
+                + "<Relationship Id=\"rId4\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet2.xml\"/>"
+                + "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings\" Target=\"sharedStrings.xml\"/>"
+                + "<Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>"
+                + "</Relationships>";
+            string contentTypes = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+                + "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>"
+                + "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"
+                + "<Override PartName=\"/xl/worksheets/sheet2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"
+                + "<Override PartName=\"/xl/sharedStrings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml\"/>"
+                + "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>"
+                + "</Types>";
+
+            using (var ms = new MemoryStream()) {
+                using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true)) {
+                    WriteZipText(zip, "[Content_Types].xml", contentTypes);
+                    WriteZipText(zip, "_rels/.rels", RootRels);
+                    WriteZipText(zip, "xl/workbook.xml", workbookXml);
+                    WriteZipText(zip, "xl/_rels/workbook.xml.rels", workbookRels);
+                    WriteZipText(zip, "xl/worksheets/sheet1.xml", sheet1);
+                    WriteZipText(zip, "xl/worksheets/sheet2.xml", sheet2);
+                    WriteZipText(zip, "xl/sharedStrings.xml", sst.ToString());
+                    WriteZipText(zip, "xl/styles.xml", StylesXml);
+                }
+                return ms.ToArray();
+            }
+        }
+
+        static string BuildWorksheetXml(IEnumerable rows, int columnCount, Dictionary<string, int> sharedMap, List<string> sharedList) {
+            var sheet = new StringBuilder(64 * 1024);
+            sheet.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+            sheet.Append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheetData>");
+            int rowNum = 0;
+            if (rows != null) {
+                foreach (object rowObj in rows) {
+                    if (rowObj == null) { continue; }
+                    string[] fields = ToFields(rowObj, columnCount);
+                    bool blank = true;
+                    for (int i = 0; i < columnCount; i++) {
+                        if (!string.IsNullOrWhiteSpace(fields[i])) { blank = false; break; }
+                    }
+                    if (blank) { continue; }
+                    rowNum++;
+                    sheet.Append("<row r=\"").Append(rowNum).Append("\">");
+                    for (int c = 0; c < columnCount; c++) {
+                        string value = fields[c];
+                        if (string.IsNullOrEmpty(value)) { continue; }
+                        if (IsHyperlinkFormula(value)) {
+                            string formulaBody = ToOpenXmlHyperlinkFormulaBody(value[0] == '=' ? value.Substring(1) : value);
+                            string cached = GetHyperlinkCachedText(formulaBody);
+                            sheet.Append("<c r=\"").Append(ColName(c + 1)).Append(rowNum).Append("\" t=\"str\"><f>")
+                                .Append(XmlEscape(formulaBody))
+                                .Append("</f><v>")
+                                .Append(XmlEscape(cached))
+                                .Append("</v></c>");
+                            continue;
+                        }
+                        if (IsExcelNumberText(value)) {
+                            sheet.Append("<c r=\"").Append(ColName(c + 1)).Append(rowNum).Append("\"><v>")
+                                .Append(value)
+                                .Append("</v></c>");
+                            continue;
+                        }
+                        int idx;
+                        if (!sharedMap.TryGetValue(value, out idx)) {
+                            idx = sharedList.Count;
+                            sharedList.Add(value);
+                            sharedMap[value] = idx;
+                        }
+                        sheet.Append("<c r=\"").Append(ColName(c + 1)).Append(rowNum).Append("\" t=\"s\"><v>").Append(idx).Append("</v></c>");
+                    }
+                    sheet.Append("</row>");
+                }
+            }
+            sheet.Append("</sheetData></worksheet>");
+            return sheet.ToString();
         }
 
         static string[] ToFields(object rowObj, int columnCount) {
@@ -205,6 +355,39 @@ namespace Nono {
                 }
             }
             return "xl/worksheets/sheet1.xml";
+        }
+
+        static string GetNamedSheetPath(ZipArchive zip, string sheetName) {
+            string relId = null;
+            var wb = zip.GetEntry("xl/workbook.xml");
+            if (wb == null) { throw new InvalidOperationException("xl/workbook.xml introuvable."); }
+            using (var stream = wb.Open())
+            using (var reader = XmlReader.Create(stream, ReaderSettings())) {
+                while (reader.Read()) {
+                    if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "sheet") { continue; }
+                    string name = reader.GetAttribute("name") ?? "";
+                    if (!string.Equals(name, sheetName, StringComparison.OrdinalIgnoreCase)) { continue; }
+                    relId = reader.GetAttribute("id", "http://schemas.openxmlformats.org/officeDocument/2006/relationships");
+                    if (string.IsNullOrEmpty(relId)) { relId = reader.GetAttribute("id"); }
+                    if (string.IsNullOrEmpty(relId)) { relId = reader.GetAttribute("r:id"); }
+                    break;
+                }
+            }
+            if (string.IsNullOrEmpty(relId)) { return null; }
+            var rels = zip.GetEntry("xl/_rels/workbook.xml.rels");
+            if (rels == null) { return null; }
+            using (var stream = rels.Open())
+            using (var reader = XmlReader.Create(stream, ReaderSettings())) {
+                while (reader.Read()) {
+                    if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "Relationship") { continue; }
+                    if (reader.GetAttribute("Id") != relId) { continue; }
+                    string target = reader.GetAttribute("Target") ?? "";
+                    target = target.Replace('\\', '/').TrimStart('/');
+                    if (target.StartsWith("xl/")) { return target; }
+                    return "xl/" + target.TrimStart('.');
+                }
+            }
+            return null;
         }
 
         static List<string[]> ReadSheet(ZipArchive zip, string sheetPath, List<string> shared, int columnCount, bool preferFormula) {

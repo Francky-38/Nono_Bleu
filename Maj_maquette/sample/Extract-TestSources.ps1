@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $testDir = 'C:\Users\franc\Documents\test_generateur_pptx'
 $debug = Join-Path $testDir '_sources_debug'

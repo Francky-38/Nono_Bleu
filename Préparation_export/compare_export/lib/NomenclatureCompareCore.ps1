@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 
 $script:NomenclatureKeyColumnIndexes = @(0, 1, 2, 3, 4, 6, 8, 10, 11)
 $script:NomenclatureSortColumnIndexes = @(0, 1, 2, 3, 4, 10)
@@ -10,6 +10,14 @@ $script:NomenclatureQt1ColumnIndex = 22        # colonne 23 : Qt1
 $script:NomenclatureOutputColumnCount = 23
 $script:NomenclatureQuantityColumnIndex = 13   # colonne 14 : quantité
 $script:NomenclatureDiscardColumnIndex = 19    # colonne 20 (Clean-Fic)
+$script:NomenclaturePlanColumnIndex = 16       # colonne 17 : Plan
+$script:NomenclatureCycleColumnIndex = 4       # colonne 5 : correspondance Cycle
+$script:NomenclatureRefColumnIndex = 11        # colonne 12 : correspondance Ref
+$script:IndicePlanColumnCount = 14
+$script:IndicePlanSubFolders = @(
+    '12- Dossier Suivi Marche\COLONNE C',
+    '12- Dossier Suivi Marche\PLAN ELEC'
+)
 $script:NomenclatureCsvDelimiter = [char]';'
 
 $script:CsvDedupCorePath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'cleaner_export\lib\CsvDedupCore.ps1'
@@ -49,6 +57,7 @@ function Get-CompareConfig {
     $cleanStep1 = @(5, 6, 13, 14, 7, 10, 11, 12, 8)
     $cleanStep3 = @(5, 6, 13, 14, 7, 10, 11, 12, 8)
     $cleanDiffCsv = 23
+    $evolPlanModelPath = ''
     $loaded = $null
 
     if (Test-Path -LiteralPath $configPath -PathType Leaf) {
@@ -82,6 +91,9 @@ function Get-CompareConfig {
             }
             if ($loaded.ContainsKey('ArchiveCleanDiffColumnCsv') -and $null -ne $loaded.ArchiveCleanDiffColumnCsv) {
                 $cleanDiffCsv = [int]$loaded.ArchiveCleanDiffColumnCsv
+            }
+            if ($loaded.ContainsKey('EvolPlanModelPath') -and $null -ne $loaded.EvolPlanModelPath) {
+                $evolPlanModelPath = [string]$loaded.EvolPlanModelPath
             }
         }
     }
@@ -154,6 +166,7 @@ function Get-CompareConfig {
         ArchiveCleanDiffIndex    = $cleanDiffCsv - 1
         MaxCsvColumn             = $maxCsv
         ArchiveCsvDelimiter      = $csvDelimiter
+        EvolPlanModelPath        = $evolPlanModelPath
     }
 }
 
@@ -948,6 +961,363 @@ function Import-CsvSheetAsRows {
     }
 }
 
+function ConvertTo-ExcelColumnName {
+    param([int]$Index)
+
+    $name = ''
+    $number = $Index
+    while ($number -gt 0) {
+        $number--
+        $name = [char](65 + ($number % 26)) + $name
+        $number = [int][Math]::Floor($number / 26)
+    }
+    return $name
+}
+
+function Test-EvolPlanNumberText {
+    param([AllowNull()][string]$Value)
+
+    if ([string]::IsNullOrEmpty($Value)) {
+        return $false
+    }
+    return $Value -match '^(?:0|-?[1-9][0-9]{0,14})(?:\.[0-9]+)?$'
+}
+
+function ConvertTo-OpenXmlText {
+    param([AllowNull()][string]$Value)
+
+    if ([string]::IsNullOrEmpty($Value)) {
+        return ''
+    }
+    $escaped = [System.Security.SecurityElement]::Escape($Value)
+    if ($null -eq $escaped) {
+        return ''
+    }
+    return $escaped
+}
+
+function Read-ZipEntryText {
+    param(
+        $Zip,
+        [string]$EntryPath
+    )
+
+    $entry = $Zip.GetEntry($EntryPath)
+    if ($null -eq $entry) {
+        return $null
+    }
+    $stream = $entry.Open()
+    $reader = New-Object System.IO.StreamReader($stream, (New-Object System.Text.UTF8Encoding $false), $true)
+    try {
+        return $reader.ReadToEnd()
+    }
+    finally {
+        $reader.Dispose()
+    }
+}
+
+function Write-ZipEntryText {
+    param(
+        $Zip,
+        [string]$EntryPath,
+        [string]$Text
+    )
+
+    $existing = $Zip.GetEntry($EntryPath)
+    if ($null -ne $existing) {
+        $existing.Delete()
+    }
+    $entry = $Zip.CreateEntry($EntryPath)
+    $stream = $entry.Open()
+    $writer = New-Object System.IO.StreamWriter($stream, (New-Object System.Text.UTF8Encoding $false))
+    try {
+        $writer.Write($Text)
+    }
+    finally {
+        $writer.Dispose()
+    }
+}
+
+function Get-XlsxSheetMap {
+    param($Zip)
+
+    $workbook = Read-ZipEntryText -Zip $Zip -EntryPath 'xl/workbook.xml'
+    $rels = Read-ZipEntryText -Zip $Zip -EntryPath 'xl/_rels/workbook.xml.rels'
+    if ([string]::IsNullOrEmpty($workbook) -or [string]::IsNullOrEmpty($rels)) {
+        throw 'Classeur modèle illisible.'
+    }
+    $targets = @{}
+    foreach ($rel in [regex]::Matches($rels, '<Relationship [^>]+>')) {
+        $tag = $rel.Value
+        $idMatch = [regex]::Match($tag, 'Id="([^"]+)"')
+        $targetMatch = [regex]::Match($tag, 'Target="([^"]+)"')
+        $typeMatch = [regex]::Match($tag, 'Type="([^"]+)"')
+        if (-not $idMatch.Success -or -not $targetMatch.Success) {
+            continue
+        }
+        if ($typeMatch.Success -and $typeMatch.Groups[1].Value -notmatch '/worksheet$') {
+            continue
+        }
+        $target = $targetMatch.Groups[1].Value.Replace('\', '/')
+        if ($target.StartsWith('/')) {
+            $target = $target.TrimStart('/')
+        }
+        elseif (-not $target.StartsWith('xl/')) {
+            $target = 'xl/' + $target.TrimStart('./')
+        }
+        $targets[$idMatch.Groups[1].Value] = $target
+    }
+    $sheets = New-Object System.Collections.Generic.List[object]
+    foreach ($sheet in [regex]::Matches($workbook, '<sheet [^>]+>')) {
+        $tag = $sheet.Value
+        $nameMatch = [regex]::Match($tag, 'name="([^"]+)"')
+        $idMatch = [regex]::Match($tag, 'r:id="([^"]+)"')
+        $sheetIdMatch = [regex]::Match($tag, 'sheetId="([^"]+)"')
+        if (-not $nameMatch.Success -or -not $idMatch.Success) {
+            continue
+        }
+        $rid = $idMatch.Groups[1].Value
+        if (-not $targets.ContainsKey($rid)) {
+            continue
+        }
+        $sheetId = 0
+        if ($sheetIdMatch.Success) {
+            $sheetId = [int]$sheetIdMatch.Groups[1].Value
+        }
+        [void]$sheets.Add([PSCustomObject]@{
+            Name    = $nameMatch.Groups[1].Value
+            RelId   = $rid
+            Path    = [string]$targets[$rid]
+            SheetId = $sheetId
+        })
+    }
+    return [PSCustomObject]@{
+        Workbook = $workbook
+        Rels     = $rels
+        Sheets   = $sheets
+    }
+}
+
+function Set-WorksheetInlineCell {
+    param(
+        [string]$Xml,
+        [string]$CellRef,
+        [string]$Text
+    )
+
+    $escaped = ConvertTo-OpenXmlText -Value $Text
+    $pattern = '(?s)<c r="' + [regex]::Escape($CellRef) + '"([^>/]*)(?:/>|>(.*?)</c>)'
+    $match = [regex]::Match($Xml, $pattern)
+    $cell = ''
+    if ($match.Success) {
+        $attrs = [regex]::Replace($match.Groups[1].Value, '\s+t="[^"]*"', '')
+        $cell = '<c r="' + $CellRef + '"' + $attrs + ' t="inlineStr"><is><t xml:space="preserve">' + $escaped + '</t></is></c>'
+        return $Xml.Remove($match.Index, $match.Length).Insert($match.Index, $cell)
+    }
+
+    $rowNumber = [regex]::Match($CellRef, '\d+').Value
+    $cell = '<c r="' + $CellRef + '" t="inlineStr"><is><t xml:space="preserve">' + $escaped + '</t></is></c>'
+    $rowPattern = '(?s)(<row r="' + $rowNumber + '"[^>]*>)(.*?)(</row>)'
+    $row = [regex]::Match($Xml, $rowPattern)
+    if ($row.Success) {
+        $updated = $row.Groups[1].Value + $row.Groups[2].Value + $cell + $row.Groups[3].Value
+        return $Xml.Remove($row.Index, $row.Length).Insert($row.Index, $updated)
+    }
+    if ($Xml.Contains('</sheetData>')) {
+        return $Xml.Replace('</sheetData>', ('<row r="' + $rowNumber + '">' + $cell + '</row></sheetData>'))
+    }
+    return $Xml
+}
+
+function New-ExportSheetXml {
+    param(
+        [System.Collections.Generic.List[object]]$Grid,
+        [int]$ColumnCount
+    )
+
+    $sheet = New-Object System.Text.StringBuilder
+    [void]$sheet.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>')
+    [void]$sheet.Append('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>')
+    $rowNumber = 0
+    foreach ($fields in $Grid) {
+        $rowNumber++
+        [void]$sheet.Append('<row r="')
+        [void]$sheet.Append($rowNumber)
+        [void]$sheet.Append('">')
+        for ($column = 0; $column -lt $ColumnCount; $column++) {
+            $value = ''
+            if ($null -ne $fields -and $column -lt $fields.Count -and $null -ne $fields[$column]) {
+                $value = [string]$fields[$column]
+            }
+            if ([string]::IsNullOrEmpty($value)) {
+                continue
+            }
+            $cellRef = (ConvertTo-ExcelColumnName -Index ($column + 1)) + $rowNumber
+            if (Test-EvolPlanNumberText -Value $value) {
+                [void]$sheet.Append('<c r="')
+                [void]$sheet.Append($cellRef)
+                [void]$sheet.Append('"><v>')
+                [void]$sheet.Append($value)
+                [void]$sheet.Append('</v></c>')
+            }
+            else {
+                [void]$sheet.Append('<c r="')
+                [void]$sheet.Append($cellRef)
+                [void]$sheet.Append('" t="inlineStr"><is><t xml:space="preserve">')
+                [void]$sheet.Append((ConvertTo-OpenXmlText -Value $value))
+                [void]$sheet.Append('</t></is></c>')
+            }
+        }
+        [void]$sheet.Append('</row>')
+    }
+    [void]$sheet.Append('</sheetData></worksheet>')
+    return $sheet.ToString()
+}
+
+function New-NomenclatureOutputGrid {
+    param(
+        [string[]]$Header,
+        [object[]]$Rows,
+        [int]$ColumnCount
+    )
+
+    $grid = New-Object System.Collections.Generic.List[object]
+    if ($null -ne $Header -and $Header.Count -gt 0) {
+        [void]$grid.Add((Normalize-CsvFields -Fields $Header -ExpectedColumnCount $ColumnCount))
+    }
+    foreach ($row in @($Rows)) {
+        $fields = $null
+        if ($row -is [string[]]) {
+            $fields = $row
+        }
+        elseif ($null -ne $row -and $null -ne $row.PSObject -and $null -ne $row.PSObject.Properties['Fields']) {
+            $fields = $row.Fields
+        }
+        else {
+            $fields = @($row)
+        }
+        if (Test-NomenclatureFieldsBlank -Fields $fields) {
+            continue
+        }
+        $sectionIndex = 0
+        try {
+            $sectionIndex = [int](Get-CompareConfig).ArchiveSectionXlsxIndex
+        }
+        catch {
+            $sectionIndex = 0
+        }
+        if (Test-NomenclatureSectionBlank -Fields $fields -ColumnIndex $sectionIndex) {
+            continue
+        }
+        [void]$grid.Add((Normalize-CsvFields -Fields ([string[]]$fields) -ExpectedColumnCount $ColumnCount))
+    }
+    Write-Output -NoEnumerate $grid
+}
+
+function Export-EvolPlanModel {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ModelPath,
+
+        [Parameter(Mandatory = $true)]
+        [string]$DestinationPath,
+
+        [string]$OldMarket,
+
+        [string]$NewMarket,
+
+        [string]$ConstitName,
+
+        [string[]]$Header,
+
+        [object[]]$Rows,
+
+        [int]$ColumnCount,
+
+        [scriptblock]$ProgressCallback
+    )
+
+    if (-not (Test-Path -LiteralPath $ModelPath -PathType Leaf)) {
+        throw "Fichier modèle EvolPlan introuvable : $ModelPath"
+    }
+    $grid = New-NomenclatureOutputGrid -Header $Header -Rows $Rows -ColumnCount $ColumnCount
+    $sheetXml = New-ExportSheetXml -Grid $grid -ColumnCount $ColumnCount
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('evolplan-' + [guid]::NewGuid().ToString('n') + '.xlsm')
+    Copy-Item -LiteralPath $ModelPath -Destination $temp -Force
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::Open($temp, [System.IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $map = Get-XlsxSheetMap -Zip $zip
+        $evol = $null
+        $export = $null
+        foreach ($sheet in $map.Sheets) {
+            if ($sheet.Name.Equals('EvolPlans', [System.StringComparison]::OrdinalIgnoreCase)) {
+                $evol = $sheet
+            }
+            elseif ($sheet.Name.Equals('exportFICCON_R', [System.StringComparison]::OrdinalIgnoreCase)) {
+                $export = $sheet
+            }
+        }
+        if ($null -eq $evol) {
+            throw 'Onglet EvolPlans introuvable dans le fichier modèle.'
+        }
+        $evolXml = Read-ZipEntryText -Zip $zip -EntryPath $evol.Path
+        $evolXml = Set-WorksheetInlineCell -Xml $evolXml -CellRef 'B1' -Text $OldMarket
+        $evolXml = Set-WorksheetInlineCell -Xml $evolXml -CellRef 'B2' -Text $NewMarket
+        $evolXml = Set-WorksheetInlineCell -Xml $evolXml -CellRef 'B3' -Text $ConstitName
+        Write-ZipEntryText -Zip $zip -EntryPath $evol.Path -Text $evolXml
+
+        if ($null -eq $export) {
+            $maxSheet = 0
+            $maxRel = 0
+            $maxSheetId = 0
+            foreach ($relId in [regex]::Matches($map.Rels, 'Id="rId(\d+)"')) {
+                $relNumber = [int]$relId.Groups[1].Value
+                if ($relNumber -gt $maxRel) {
+                    $maxRel = $relNumber
+                }
+            }
+            foreach ($sheet in $map.Sheets) {
+                $fileMatch = [regex]::Match($sheet.Path, 'sheet(\d+)\.xml$')
+                if ($fileMatch.Success -and [int]$fileMatch.Groups[1].Value -gt $maxSheet) {
+                    $maxSheet = [int]$fileMatch.Groups[1].Value
+                }
+                if ([int]$sheet.SheetId -gt $maxSheetId) {
+                    $maxSheetId = [int]$sheet.SheetId
+                }
+            }
+            $newSheetNumber = $maxSheet + 1
+            $newRel = 'rId' + ($maxRel + 1)
+            $newPath = 'xl/worksheets/sheet' + $newSheetNumber + '.xml'
+            $workbook = $map.Workbook.Replace('</sheets>', ('<sheet name="exportFICCON_R" sheetId="' + ($maxSheetId + 1) + '" r:id="' + $newRel + '"/></sheets>'))
+            $rels = $map.Rels.Replace('</Relationships>', ('<Relationship Id="' + $newRel + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + $newSheetNumber + '.xml"/></Relationships>'))
+            $content = Read-ZipEntryText -Zip $zip -EntryPath '[Content_Types].xml'
+            $content = $content.Replace('</Types>', ('<Override PartName="/xl/worksheets/sheet' + $newSheetNumber + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'))
+            Write-ZipEntryText -Zip $zip -EntryPath 'xl/workbook.xml' -Text $workbook
+            Write-ZipEntryText -Zip $zip -EntryPath 'xl/_rels/workbook.xml.rels' -Text $rels
+            Write-ZipEntryText -Zip $zip -EntryPath '[Content_Types].xml' -Text $content
+            Write-ZipEntryText -Zip $zip -EntryPath $newPath -Text $sheetXml
+        }
+        else {
+            Write-ZipEntryText -Zip $zip -EntryPath $export.Path -Text $sheetXml
+        }
+    }
+    finally {
+        $zip.Dispose()
+    }
+
+    $directory = Split-Path -Parent $DestinationPath
+    if (-not [string]::IsNullOrEmpty($directory) -and -not (Test-Path -LiteralPath $directory)) {
+        New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    }
+    if (Test-Path -LiteralPath $DestinationPath) {
+        Remove-Item -LiteralPath $DestinationPath -Force
+    }
+    Move-Item -LiteralPath $temp -Destination $DestinationPath
+    Invoke-CleanupProgress -Callback $ProgressCallback -Message ("Modèle EvolPlan écrit : {0}" -f $DestinationPath)
+}
+
 function Export-XlsxSheetFromRows {
     param(
         [Parameter(Mandatory = $true)]
@@ -959,7 +1329,15 @@ function Export-XlsxSheetFromRows {
 
         [int]$ColumnCount,
 
-        [scriptblock]$ProgressCallback
+        [scriptblock]$ProgressCallback,
+
+        [AllowNull()]
+        [string[]]$SecondHeader = $null,
+
+        [AllowNull()]
+        $SecondRows = $null,
+
+        [int]$SecondColumnCount = 14
     )
 
     $grid = New-Object System.Collections.Generic.List[object]
@@ -994,7 +1372,42 @@ function Export-XlsxSheetFromRows {
         [void]$grid.Add((Normalize-CsvFields -Fields ([string[]]$fields) -ExpectedColumnCount $ColumnCount))
     }
 
-    Export-XlsxWorkbookFromMemory -Path $Path -Rows $grid -ExpectedColumnCount $ColumnCount -ProgressCallback $ProgressCallback
+    if ($null -eq $SecondHeader) {
+        Export-XlsxWorkbookFromMemory -Path $Path -Rows $grid -ExpectedColumnCount $ColumnCount -ProgressCallback $ProgressCallback
+        return
+    }
+
+    $grid2 = New-Object System.Collections.Generic.List[object]
+    [void]$grid2.Add((Normalize-CsvFields -Fields $SecondHeader -ExpectedColumnCount $SecondColumnCount))
+    foreach ($secondRow in $SecondRows) {
+        if ($null -eq $secondRow) {
+            continue
+        }
+        $secondFields = [string[]]$secondRow
+        $blank = $true
+        foreach ($value in $secondFields) {
+            if (-not [string]::IsNullOrWhiteSpace($value)) {
+                $blank = $false
+                break
+            }
+        }
+        if ($blank) {
+            continue
+        }
+        [void]$grid2.Add((Normalize-CsvFields -Fields $secondFields -ExpectedColumnCount $SecondColumnCount))
+    }
+
+    $directory = Split-Path -Parent $Path
+    if (-not [string]::IsNullOrEmpty($directory) -and -not (Test-Path -LiteralPath $directory)) {
+        New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    }
+    Invoke-CleanupProgress -Callback $ProgressCallback -Message 'Ecriture Excel en memoire...'
+    $bytes = [Nono.XlsxMemoryIO]::WriteTwoSheets('Sheet1', $grid, [int]$ColumnCount, 'INDICE_PLAN', $grid2, [int]$SecondColumnCount)
+    if (Test-Path -LiteralPath $Path) {
+        Remove-Item -LiteralPath $Path -Force
+    }
+    [System.IO.File]::WriteAllBytes($Path, $bytes)
+    Invoke-CleanupProgress -Callback $ProgressCallback -Message ("Fichier ecrit ({0} Ko)." -f ([int]([Math]::Round(([double]$bytes.Length) / 1024.0))))
 }
 
 function Import-NomenclatureTable {
@@ -1249,6 +1662,596 @@ function Invoke-NomenclatureCleanFic {
     }
 }
 
+function Read-IndicePlanTextLines {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $text = ''
+    if ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) {
+        $text = [System.Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3)
+    }
+    elseif ($bytes.Length -ge 2 -and $bytes[0] -eq 255 -and $bytes[1] -eq 254) {
+        $text = [System.Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2)
+    }
+    else {
+        $utf8Strict = New-Object System.Text.UTF8Encoding $false, $true
+        try {
+            $text = $utf8Strict.GetString($bytes)
+        }
+        catch {
+            $text = [System.Text.Encoding]::GetEncoding(1252).GetString($bytes)
+        }
+    }
+    return @($text -split "`r`n|`n|`r")
+}
+
+function Get-IndicePlanDelimitedFields {
+    param([string]$Line)
+
+    $tabCount = 0
+    $semiCount = 0
+    foreach ($ch in $Line.ToCharArray()) {
+        if ($ch -eq "`t") { $tabCount++ }
+        elseif ($ch -eq ';') { $semiCount++ }
+    }
+    $delimiter = if ($tabCount -gt $semiCount) { "`t" } else { ';' }
+    return @($Line.Split($delimiter))
+}
+
+function Test-IndicePlanCodeAtLeast9000 {
+    param([AllowNull()][string]$Value)
+
+    if ([string]::IsNullOrWhiteSpace($Value)) {
+        return $false
+    }
+    $text = $Value.Trim().Replace(' ', '').Replace(',', '.')
+    $number = 0.0
+    if (-not [double]::TryParse($text, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number)) {
+        return $false
+    }
+    return $number -ge 9000
+}
+
+function Get-IndicePlanCyFromCell {
+    param([AllowNull()][string]$Text)
+
+    if ([string]::IsNullOrWhiteSpace($Text)) {
+        return ''
+    }
+    $marker = [regex]::Match($Text, '(?i)FLF\s*:\s*')
+    if (-not $marker.Success) {
+        return ''
+    }
+    $tail = $Text.Substring($marker.Index + $marker.Length)
+    $space = $tail.IndexOf(' ')
+    $reference = if ($space -lt 0) { $tail } else { $tail.Substring(0, $space) }
+    if ([string]::IsNullOrWhiteSpace($reference)) {
+        return ''
+    }
+    return $reference.ToUpperInvariant()
+}
+
+function Get-IndicePlanConstitPairs {
+    param([string]$Path)
+
+    $pairs = New-Object System.Collections.Generic.List[object]
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        Write-Output -NoEnumerate $pairs
+        return
+    }
+
+    $extension = [System.IO.Path]::GetExtension($Path).ToLowerInvariant()
+    if ($extension -ne '.xlsx' -and $extension -ne '.xlsm') {
+        throw "Le fichier de constit doit être un classeur Excel (.xlsx) : $Path"
+    }
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $sheetRows = [Nono.XlsxMemoryIO]::ReadNamedSheet($bytes, 'decomposition_dossier', 6)
+    $currentCy = ''
+    $seen = @{}
+    foreach ($row in $sheetRows) {
+        $fields = @($row)
+        $col1 = ''
+        $col2 = ''
+        $col3 = ''
+        if ($fields.Count -gt 0 -and $null -ne $fields[0]) { $col1 = ([string]$fields[0]).Trim() }
+        if ($fields.Count -gt 1 -and $null -ne $fields[1]) { $col2 = ([string]$fields[1]).Trim() }
+        if ($fields.Count -gt 2 -and $null -ne $fields[2]) { $col3 = ([string]$fields[2]).Trim() }
+
+        $cyFromCell = Get-IndicePlanCyFromCell -Text $col1
+        if (-not [string]::IsNullOrWhiteSpace($cyFromCell)) {
+            $currentCy = $cyFromCell
+            continue
+        }
+        if (-not [string]::IsNullOrWhiteSpace($col1)) {
+            $currentCy = ''
+            continue
+        }
+        if ([string]::IsNullOrWhiteSpace($currentCy)) {
+            continue
+        }
+        if (-not (Test-IndicePlanCodeAtLeast9000 -Value $col2)) {
+            continue
+        }
+        if ([string]::IsNullOrWhiteSpace($col3)) {
+            continue
+        }
+
+        $pairKey = $currentCy + '|' + $col3.ToUpperInvariant()
+        if ($seen.ContainsKey($pairKey)) {
+            continue
+        }
+        $seen[$pairKey] = $true
+        [void]$pairs.Add([PSCustomObject]@{
+            CY   = $currentCy
+            Plan = $col3
+        })
+    }
+    Write-Output -NoEnumerate $pairs
+}
+
+function Import-IndicePlanConstitMap {
+    param([string]$Path)
+
+    $map = @{}
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        return $map
+    }
+
+    $pairs = Get-IndicePlanConstitPairs -Path $Path
+    foreach ($pair in $pairs) {
+        $planKey = ([string]$pair.Plan).ToUpperInvariant()
+        if (-not $map.ContainsKey($planKey)) {
+            $map[$planKey] = New-Object System.Collections.Generic.List[string]
+        }
+        if (-not $map[$planKey].Contains([string]$pair.CY)) {
+            [void]$map[$planKey].Add([string]$pair.CY)
+        }
+    }
+    return $map
+}
+
+function Get-IndicePlanMarketFiles {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$MarketRoot,
+
+        $Warnings
+    )
+
+    $found = New-Object System.Collections.Generic.List[object]
+    $seen = @{}
+    foreach ($relative in $script:IndicePlanSubFolders) {
+        $directory = Join-Path $MarketRoot $relative
+        if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
+            if ($null -ne $Warnings) {
+                [void]$Warnings.Add("Dossier plans introuvable : $directory")
+            }
+            continue
+        }
+        foreach ($file in @(Get-ChildItem -LiteralPath $directory -File)) {
+            $name = $file.Name
+            if ($name -notmatch '(?i)^(?<base>.+)_(?<i1>[A-Za-z0-9]+)_(?<i2>[A-Za-z0-9]+)\.(?<ext>tif|pdf)$') {
+                continue
+            }
+            $base = $Matches['base']
+            $index1 = $Matches['i1']
+            $index2 = $Matches['i2']
+            $extension = $Matches['ext']
+            $key = ($base.ToUpperInvariant() + '|' + $index1.ToUpperInvariant() + '|' + $index2.ToUpperInvariant())
+            if ($seen.ContainsKey($key)) {
+                continue
+            }
+            $seen[$key] = $true
+            [void]$found.Add([PSCustomObject]@{
+                Base      = $base
+                Index1    = $index1
+                Index2    = $index2
+                IndexText = ($index1 + '_' + $index2)
+                IndexKey  = ($index1.ToUpperInvariant() + '|' + $index2.ToUpperInvariant())
+                Extension = $extension
+            })
+        }
+    }
+    Write-Output -NoEnumerate $found
+}
+
+function Get-IndicePlanCyList {
+    param(
+        [string]$Base,
+        $Map
+    )
+
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($null -eq $Map) {
+        return $found
+    }
+    $keys = New-Object System.Collections.Generic.List[string]
+    $upper = $Base.Trim().ToUpperInvariant()
+    if (-not [string]::IsNullOrWhiteSpace($upper)) {
+        [void]$keys.Add($upper)
+    }
+    $split = $Base.LastIndexOf('_')
+    if ($split -gt 0 -and $split -lt ($Base.Length - 1)) {
+        $tail = $Base.Substring($split + 1).Trim().ToUpperInvariant()
+        if (-not [string]::IsNullOrWhiteSpace($tail) -and -not $keys.Contains($tail)) {
+            [void]$keys.Add($tail)
+        }
+    }
+    foreach ($key in $keys) {
+        if (-not $Map.ContainsKey($key)) {
+            continue
+        }
+        foreach ($cy in $Map[$key]) {
+            if (-not $found.Contains($cy)) {
+                [void]$found.Add($cy)
+            }
+        }
+    }
+    Write-Output -NoEnumerate $found
+}
+
+function New-IndicePlanLine {
+    $line = New-Object string[] $script:IndicePlanColumnCount
+    for ($i = 0; $i -lt $line.Length; $i++) {
+        $line[$i] = ''
+    }
+    Write-Output -NoEnumerate $line
+}
+
+function Test-CompareCellHasCy {
+    param(
+        [AllowNull()][string]$Cell,
+        [AllowNull()][string]$Cy
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Cell) -or [string]::IsNullOrWhiteSpace($Cy)) {
+        return $false
+    }
+    $trimmed = $Cell.Trim()
+    if ($trimmed.Equals($Cy, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $true
+    }
+    return $trimmed.IndexOf($Cy, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+}
+
+function Get-ComparePlanMention {
+    param(
+        [bool]$Cycle,
+        [bool]$Ref
+    )
+
+    if ($Cycle -and $Ref) {
+        return 'Cycle / Ref'
+    }
+    if ($Cycle) {
+        return 'Cycle'
+    }
+    if ($Ref) {
+        return 'Ref'
+    }
+    return ''
+}
+
+function Get-IndicePlanEntries {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$OldMarketPath,
+
+        [Parameter(Mandatory = $true)]
+        [string]$NewMarketPath,
+
+        [string]$ConstitPath,
+
+        $Warnings
+    )
+
+    $oldFiles = Get-IndicePlanMarketFiles -MarketRoot $OldMarketPath -Warnings $Warnings
+    $newFiles = Get-IndicePlanMarketFiles -MarketRoot $NewMarketPath -Warnings $Warnings
+    $cyMap = Import-IndicePlanConstitMap -Path $ConstitPath
+
+    $oldByBase = @{}
+    foreach ($file in $oldFiles) {
+        $key = $file.Base.ToUpperInvariant()
+        if (-not $oldByBase.ContainsKey($key)) {
+            $oldByBase[$key] = New-Object System.Collections.Generic.List[object]
+        }
+        [void]$oldByBase[$key].Add($file)
+    }
+    $newByBase = @{}
+    foreach ($file in $newFiles) {
+        $key = $file.Base.ToUpperInvariant()
+        if (-not $newByBase.ContainsKey($key)) {
+            $newByBase[$key] = New-Object System.Collections.Generic.List[object]
+        }
+        [void]$newByBase[$key].Add($file)
+    }
+
+    $baseKeys = New-Object System.Collections.Generic.List[string]
+    foreach ($key in $oldByBase.Keys) {
+        if (-not $baseKeys.Contains($key)) { [void]$baseKeys.Add($key) }
+    }
+    foreach ($key in $newByBase.Keys) {
+        if (-not $baseKeys.Contains($key)) { [void]$baseKeys.Add($key) }
+    }
+
+    $entries = New-Object System.Collections.Generic.List[object]
+    foreach ($baseKey in $baseKeys) {
+        $oldList = New-Object System.Collections.Generic.List[object]
+        if ($oldByBase.ContainsKey($baseKey)) {
+            $oldList = $oldByBase[$baseKey]
+        }
+        $newList = New-Object System.Collections.Generic.List[object]
+        if ($newByBase.ContainsKey($baseKey)) {
+            $newList = $newByBase[$baseKey]
+        }
+        $newKeys = @{}
+        foreach ($file in $newList) { $newKeys[$file.IndexKey] = $true }
+        $oldKeys = @{}
+        foreach ($file in $oldList) { $oldKeys[$file.IndexKey] = $true }
+
+        $oldRemain = New-Object System.Collections.Generic.List[object]
+        foreach ($file in $oldList) {
+            if (-not $newKeys.ContainsKey($file.IndexKey)) { [void]$oldRemain.Add($file) }
+        }
+        $newRemain = New-Object System.Collections.Generic.List[object]
+        foreach ($file in $newList) {
+            if (-not $oldKeys.ContainsKey($file.IndexKey)) { [void]$newRemain.Add($file) }
+        }
+        if ($oldRemain.Count -eq 0 -and $newRemain.Count -eq 0) {
+            continue
+        }
+
+        $case = 'D'
+        if ($oldList.Count -eq 0) { $case = 'P' }
+        elseif ($newList.Count -eq 0) { $case = 'M' }
+
+        $oldSorted = @($oldRemain.ToArray())
+        if ($oldSorted.Length -gt 1) {
+            $oldSorted = @($oldSorted | Sort-Object -Property IndexText)
+        }
+        $newSorted = @($newRemain.ToArray())
+        if ($newSorted.Length -gt 1) {
+            $newSorted = @($newSorted | Sort-Object -Property IndexText)
+        }
+        $rowCount = [Math]::Max($oldSorted.Count, $newSorted.Count)
+        $baseName = ''
+        if ($newSorted.Count -gt 0) { $baseName = [string]$newSorted[0].Base }
+        elseif ($oldSorted.Count -gt 0) { $baseName = [string]$oldSorted[0].Base }
+        $cys = Get-IndicePlanCyList -Base $baseName -Map $cyMap
+
+        $fallbackOldIndex = ''
+        if ($case -eq 'D' -and $oldSorted.Count -gt 0) {
+            $oldIndexParts = New-Object System.Collections.Generic.List[string]
+            foreach ($oldItem in $oldSorted) {
+                [void]$oldIndexParts.Add([string]$oldItem.IndexText)
+            }
+            $fallbackOldIndex = ($oldIndexParts.ToArray() -join '; ')
+        }
+        for ($i = 0; $i -lt $rowCount; $i++) {
+            $oldFile = $null
+            $newFile = $null
+            if ($i -lt $oldSorted.Count) { $oldFile = $oldSorted[$i] }
+            if ($i -lt $newSorted.Count) { $newFile = $newSorted[$i] }
+            $oldIndexText = $fallbackOldIndex
+            if ($null -ne $oldFile) { $oldIndexText = [string]$oldFile.IndexText }
+            $sortName = $baseName
+            $sortIndex = ''
+            if ($null -ne $newFile) { $sortIndex = [string]$newFile.IndexText }
+            elseif ($null -ne $oldFile) { $sortIndex = [string]$oldFile.IndexText }
+            [void]$entries.Add([PSCustomObject]@{
+                Case      = $case
+                Old       = $oldFile
+                New       = $newFile
+                OldIndex  = $oldIndexText
+                SortName  = $sortName.ToUpperInvariant()
+                SortIndex = $sortIndex.ToUpperInvariant()
+                Cys       = $cys
+            })
+        }
+    }
+
+    $caseOrder = @{ P = 0; M = 1; D = 2 }
+    $ordered = @($entries.ToArray() | Sort-Object @{ Expression = { $caseOrder[$_.Case] } }, SortName, SortIndex)
+    return [PSCustomObject]@{
+        Entries       = $ordered
+        RelationCount = $cyMap.Count
+    }
+}
+
+function Build-IndicePlanSheet {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$OldMarketPath,
+
+        [Parameter(Mandatory = $true)]
+        [string]$NewMarketPath,
+
+        [string]$ConstitPath,
+
+        $CompareRows,
+
+        $Warnings
+    )
+
+    $built = Get-IndicePlanEntries -OldMarketPath $OldMarketPath -NewMarketPath $NewMarketPath -ConstitPath $ConstitPath -Warnings $Warnings
+    $ordered = @($built.Entries)
+
+    $cyUniverse = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in $ordered) {
+        foreach ($cy in $entry.Cys) {
+            if (-not $cyUniverse.Contains($cy)) { [void]$cyUniverse.Add($cy) }
+        }
+    }
+
+    $compareList = $CompareRows
+    if ($null -eq $compareList) {
+        $compareList = New-Object System.Collections.Generic.List[object]
+    }
+
+    $lines = New-Object System.Collections.Generic.List[object]
+    $counts = @{ P = 0; M = 0; D = 0 }
+    foreach ($entry in $ordered) {
+        $line = New-IndicePlanLine
+        if ($null -ne $entry.Old) {
+            $line[0] = [string]$entry.Old.Base
+            $line[1] = [string]$entry.Old.Index1
+            $line[2] = [string]$entry.Old.Index2
+            $line[3] = '1'
+        }
+        if ($null -ne $entry.New) {
+            $line[5] = [string]$entry.New.Base
+            $line[6] = [string]$entry.New.Index1
+            $line[7] = [string]$entry.New.Index2
+            $line[10] = '1'
+        }
+        if ($entry.Case -eq 'D') {
+            $line[8] = [string]$entry.OldIndex
+            $line[9] = '1'
+        }
+        $line[11] = [string]$entry.Case
+        $cyText = New-Object System.Collections.Generic.List[string]
+        foreach ($cy in $entry.Cys) { [void]$cyText.Add($cy) }
+        $line[12] = ($cyText.ToArray() -join '; ')
+
+        $cycle = $false
+        $refHit = $false
+        foreach ($cy in $entry.Cys) {
+            foreach ($compareRow in $compareList) {
+                $fields = $compareRow.Fields
+                if ($null -eq $fields) { continue }
+                if ($fields.Count -gt $script:NomenclatureCycleColumnIndex -and (Test-CompareCellHasCy -Cell $fields[$script:NomenclatureCycleColumnIndex] -Cy $cy)) {
+                    $cycle = $true
+                }
+                if ($fields.Count -gt $script:NomenclatureRefColumnIndex -and (Test-CompareCellHasCy -Cell $fields[$script:NomenclatureRefColumnIndex] -Cy $cy)) {
+                    $refHit = $true
+                }
+            }
+        }
+        $line[13] = Get-ComparePlanMention -Cycle $cycle -Ref $refHit
+        [void]$lines.Add($line)
+        $counts[$entry.Case] = [int]$counts[$entry.Case] + 1
+    }
+
+    $updated = 0
+    if ($cyUniverse.Count -gt 0) {
+        foreach ($compareRow in $compareList) {
+            $fields = $compareRow.Fields
+            if ($null -eq $fields -or $fields.Count -le $script:NomenclaturePlanColumnIndex) {
+                continue
+            }
+            $cycle = $false
+            $refHit = $false
+            foreach ($cy in $cyUniverse) {
+                if (Test-CompareCellHasCy -Cell $fields[$script:NomenclatureCycleColumnIndex] -Cy $cy) { $cycle = $true }
+                if (Test-CompareCellHasCy -Cell $fields[$script:NomenclatureRefColumnIndex] -Cy $cy) { $refHit = $true }
+            }
+            $mention = Get-ComparePlanMention -Cycle $cycle -Ref $refHit
+            if (-not [string]::IsNullOrWhiteSpace($mention)) {
+                $fields[$script:NomenclaturePlanColumnIndex] = $mention
+                $updated++
+            }
+        }
+    }
+
+    $header = New-Object string[] $script:IndicePlanColumnCount
+    $header[0] = 'Ancien plan'
+    $header[1] = 'Ancien indice 1'
+    $header[2] = 'Ancien indice 2'
+    $header[3] = 'Nb ancien'
+    $header[4] = ''
+    $header[5] = 'Nouveau plan'
+    $header[6] = 'Nouvel indice 1'
+    $header[7] = 'Nouvel indice 2'
+    $header[8] = 'Ancien indice'
+    $header[9] = 'Nb evolution'
+    $header[10] = 'Nb nouveau'
+    $header[11] = 'Cas'
+    $header[12] = 'CY'
+    $header[13] = 'Compare'
+
+    return [PSCustomObject]@{
+        Header          = $header
+        Rows            = $lines
+        Added           = [int]$counts['P']
+        Removed         = [int]$counts['M']
+        Evolved         = [int]$counts['D']
+        UpdatedPlanRows = $updated
+        RelationCount   = [int]$built.RelationCount
+    }
+}
+
+function Build-EvolPlansSheet {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$OldMarketPath,
+
+        [Parameter(Mandatory = $true)]
+        [string]$NewMarketPath,
+
+        [string]$ConstitPath,
+
+        $Warnings
+    )
+
+    $built = Get-IndicePlanEntries -OldMarketPath $OldMarketPath -NewMarketPath $NewMarketPath -ConstitPath $ConstitPath -Warnings $Warnings
+    $lines = New-Object System.Collections.Generic.List[object]
+    $oldCount = 0
+    $diffCount = 0
+    $newCount = 0
+    foreach ($entry in @($built.Entries)) {
+        $line = New-IndicePlanLine
+        if ($null -ne $entry.Old) {
+            $line[0] = [string]$entry.Old.Base
+            $line[1] = [string]$entry.Old.IndexText
+            $line[2] = [string]$entry.Old.Extension
+            $line[3] = '1'
+            $oldCount++
+        }
+        if ($null -ne $entry.New) {
+            $line[5] = [string]$entry.New.Base
+            $line[6] = [string]$entry.New.IndexText
+            $line[7] = [string]$entry.New.Extension
+            $line[10] = '1'
+            $newCount++
+        }
+        if ($entry.Case -eq 'D') {
+            $line[8] = [string]$entry.OldIndex
+            $line[9] = '1'
+            $diffCount++
+        }
+        $line[11] = [string]$entry.Case
+        $cyParts = New-Object System.Collections.Generic.List[string]
+        foreach ($cy in $entry.Cys) {
+            [void]$cyParts.Add([string]$cy)
+        }
+        $line[12] = ($cyParts.ToArray() -join '; ')
+        [void]$lines.Add($line)
+    }
+
+    $header = New-IndicePlanLine
+    $header[0] = 'Anciens plans'
+    $header[1] = 'Indice'
+    $header[2] = '---'
+    $header[3] = ('{0} fic-' -f $oldCount)
+    $header[4] = '-'
+    $header[5] = 'Nouveaux plans'
+    $header[6] = 'Indice'
+    $header[7] = '---'
+    $header[8] = 'Vieux indice'
+    $header[9] = ('{0} dif' -f $diffCount)
+    $header[10] = ('{0} fic+' -f $newCount)
+    $header[11] = 'Cas'
+    $header[12] = 'CY'
+
+    return [PSCustomObject]@{
+        Header  = $header
+        Rows    = $lines
+        Added   = $newCount
+        Removed = $oldCount
+        Evolved = $diffCount
+    }
+}
+
 function Invoke-NomenclatureCompare {
     [CmdletBinding()]
     param(
@@ -1269,11 +2272,37 @@ function Invoke-NomenclatureCompare {
 
         [switch]$V1Archive,
 
+        [string]$OldMarketPath = '',
+
+        [string]$NewMarketPath = '',
+
+        [string]$ConstitPath = '',
+
+        [string]$EvolPlanModelPath = '',
+
         [scriptblock]$ProgressCallback
     )
 
     $warnings = New-Object System.Collections.Generic.List[string]
     $messages = New-Object System.Collections.Generic.List[string]
+    $oldMarket = if ([string]::IsNullOrWhiteSpace($OldMarketPath)) { '' } else { $OldMarketPath.Trim() }
+    $newMarket = if ([string]::IsNullOrWhiteSpace($NewMarketPath)) { '' } else { $NewMarketPath.Trim() }
+    $constitName = if ([string]::IsNullOrWhiteSpace($ConstitPath)) { '' } else { [System.IO.Path]::GetFileName($ConstitPath.Trim().Trim('"')) }
+    $evolModel = if ([string]::IsNullOrWhiteSpace($EvolPlanModelPath)) { '' } else { $EvolPlanModelPath.Trim().Trim('"') }
+    if (-not [string]::IsNullOrWhiteSpace($evolModel)) {
+        if (-not (Test-Path -LiteralPath $evolModel -PathType Leaf)) {
+            throw "Fichier modèle EvolPlan introuvable : $evolModel"
+        }
+        if ([string]::IsNullOrWhiteSpace($oldMarket) -or -not (Test-Path -LiteralPath $oldMarket -PathType Container)) {
+            throw "Dossier de l'ancien marché introuvable : $oldMarket"
+        }
+        if ([string]::IsNullOrWhiteSpace($newMarket) -or -not (Test-Path -LiteralPath $newMarket -PathType Container)) {
+            throw "Dossier du nouveau marché introuvable : $newMarket"
+        }
+        if ([string]::IsNullOrWhiteSpace($constitName)) {
+            throw 'Indiquez le nom du fichier de constit.'
+        }
+    }
 
     $v1Paths = Get-NomenclatureInputPathList -Paths $V1Path -SourceLabel 'V1'
     if ($V1Archive) {
@@ -1289,7 +2318,12 @@ function Invoke-NomenclatureCompare {
     $resolvedV2Display = ($v2Paths -join ' + ')
 
     $resolvedOutput = [System.IO.Path]::GetFullPath($OutputPath)
-    if ([System.IO.Path]::GetExtension($resolvedOutput) -notin @('.xlsx', '.xlsm')) {
+    if (-not [string]::IsNullOrWhiteSpace($evolModel)) {
+        if ([System.IO.Path]::GetExtension($resolvedOutput) -ine '.xlsm') {
+            $resolvedOutput = [System.IO.Path]::ChangeExtension($resolvedOutput, '.xlsm')
+        }
+    }
+    elseif ([System.IO.Path]::GetExtension($resolvedOutput) -notin @('.xlsx', '.xlsm')) {
         $resolvedOutput = [System.IO.Path]::ChangeExtension($resolvedOutput, '.xlsx')
     }
 
@@ -1569,9 +2603,20 @@ function Invoke-NomenclatureCompare {
     $outputHeader[$script:NomenclaturePmColumnIndex] = 'PM'
     $outputHeader[$script:NomenclatureQt1ColumnIndex] = 'Qt1'
 
-    Export-XlsxSheetFromRows -Path $resolvedOutput -Header $outputHeader `
-        -Rows $sortedRows -ColumnCount $script:NomenclatureOutputColumnCount `
-        -ProgressCallback $ProgressCallback
+    if (-not [string]::IsNullOrWhiteSpace($evolModel)) {
+        Invoke-CleanupProgress -Callback $ProgressCallback -Message 'Ecriture du modèle EvolPlan...'
+        Export-EvolPlanModel -ModelPath $evolModel -DestinationPath $resolvedOutput `
+            -OldMarket $oldMarket -NewMarket $newMarket -ConstitName $constitName `
+            -Header $outputHeader -Rows $sortedRows -ColumnCount $script:NomenclatureOutputColumnCount `
+            -ProgressCallback $ProgressCallback
+        [void]$messages.Add("EvolPlans : chemins en B1 et B2, constit en B3.")
+        [void]$messages.Add("exportFICCON_R : $sortedRowCount ligne(s).")
+    }
+    else {
+        Export-XlsxSheetFromRows -Path $resolvedOutput -Header $outputHeader `
+            -Rows $sortedRows -ColumnCount $script:NomenclatureOutputColumnCount `
+            -ProgressCallback $ProgressCallback
+    }
     [void]$messages.Add("Fichier écrit : $resolvedOutput ($sortedRowCount ligne(s)).")
     Invoke-CleanupProgress -Callback $ProgressCallback -Message ("Fichier ecrit : {0} ({1} ligne(s))" -f $resolvedOutput, $sortedRowCount)
 

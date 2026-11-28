@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     CLI de ramasse RefServeur (EG, NG ou Locale) pour le Drainer.

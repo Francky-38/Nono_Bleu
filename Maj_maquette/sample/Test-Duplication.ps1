@@ -1,4 +1,4 @@
-. "$PSScriptRoot\..\lib\PptxCore.ps1"
+﻿. "$PSScriptRoot\..\lib\PptxCore.ps1"
 
 New-SamplePptxFile -OutputPath "$PSScriptRoot\base.pptx" -SlideCount 2
 $result = Invoke-PptxSlideDuplication -InputPath "$PSScriptRoot\base.pptx" `

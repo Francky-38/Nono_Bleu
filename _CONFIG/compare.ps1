@@ -1,4 +1,4 @@
-# Configuration compare_export — mapping archive CSV
+﻿# Configuration compare_export — mapping archive CSV
 # Colonnes 1-based. Xlsx = colonnes du fichier Excel (V2 / sortie).
 # Csv = colonnes du fichier archive V1 (.csv).
 # ArchiveKeyMap : unicite pour +1 / -1
@@ -32,6 +32,7 @@ $Config = @{
     ArchiveCleanStep1KeyCsv = @(5, 6, 13, 14, 7, 10, 11, 12, 8)
     ArchiveCleanStep3KeyCsv = @(5, 6, 13, 14, 7, 10, 11, 12, 8)
     ArchiveCleanDiffColumnCsv = 23
+    EvolPlanModelPath = 'C:\Users\franc\Projects\__Test\Exemple_EvolPlan.xlsm'
 }
 
 $Config

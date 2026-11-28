@@ -1,4 +1,4 @@
-# ===== SCRIPT DE TEST POUR VALIDATION =====
+﻿# ===== SCRIPT DE TEST POUR VALIDATION =====
 # Permet de vérifier que la logique du script fonctionne correctement
 
 Write-Host "`n========== TEST DE VALIDATION ==========" -ForegroundColor Cyan

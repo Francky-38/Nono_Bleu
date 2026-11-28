@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
 Script de compilation de presentation PowerPoint
@@ -62,15 +62,15 @@ if (-not (Test-Path $HelperPath)) {
 
 # ==================== CONFIGURATION ====================
 
-# ParamÃ¨tres de la prÃ©sentation Ã  compiler
+# Paramètres de la présentation à compiler
 $ModelePath = "D:\W\Iveco\PowerShell\Modele.pptx"
 $OutputFileName = "Test_compil_01.pptx"
 $OutputPath = "D:\W\Iveco"
 
-# Table descriptive des pages Ã  compiler
-# Chaque Ã©lÃ©ment contient :
+# Table descriptive des pages à compiler
+# Chaque élément contient :
 # - Source : Chemin du fichier PPTX source
-# - PageSource : NumÃ©ro de la page Ã  copier (1-indexed)
+# - PageSource : Numéro de la page à copier (1-indexed)
 $Pages = @(
     @{
         Source = "D:\W\Iveco\serveur\Affaires 2024000150SA\01-Dossiers ligne EL-EG\LIGNE EG0\Poste1\SOP P1 1.pptx"

@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Remasterise tous les PPTX des sous-dossiers à partir de MAQUETTE.pptx.

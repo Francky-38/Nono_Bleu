@@ -1,4 +1,4 @@
-# Configuration Histo_PP — conservation du journal presse-papiers
+﻿# Configuration Histo_PP — conservation du journal presse-papiers
 # Emplacement : Nono_bleu\_CONFIG
 
 $Config = @{

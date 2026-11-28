@@ -1,4 +1,4 @@
-# Configuration ramasse Commandes — profil Iveco
+﻿# Configuration ramasse Commandes — profil Iveco
 # Emplacement : Nono_bleu\_CONFIG (copier vers commandes.ps1 pour activer)
 
 $Config = @{

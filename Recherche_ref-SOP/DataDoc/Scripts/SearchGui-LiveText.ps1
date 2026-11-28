@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Interface graphique de recherche de texte a la volee
 

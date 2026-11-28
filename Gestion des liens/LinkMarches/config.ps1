@@ -1,4 +1,4 @@
-# ===== CONFIGURATION DU PROJET LINKMARCHES =====
+﻿# ===== CONFIGURATION DU PROJET LINKMARCHES =====
 # Ce fichier est chargé automatiquement par RUN.ps1 et Collect-Links.ps1
 # Modifiez les valeurs selon votre environnement
 # Les chemins OUTPUT et LOG sont relatifs au dossier de l'application

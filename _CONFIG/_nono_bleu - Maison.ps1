@@ -1,4 +1,4 @@
-# Configuration suivi-commandes — profil Maison (_nono_bleu)
+﻿# Configuration suivi-commandes — profil Maison (_nono_bleu)
 # Emplacement : Nono_bleu\_CONFIG (copier vers _nono_bleu.ps1 pour activer)
 # Chemins : voir commandes.ps1
 

@@ -1,4 +1,4 @@
-# ===== SCRIPT DE LANCEMENT =====
+﻿# ===== SCRIPT DE LANCEMENT =====
 # Lance le collecteur de liens avec la configuration du fichier config.ps1
 # Cette application est portable - elle peut être déplacée n'importe où
 

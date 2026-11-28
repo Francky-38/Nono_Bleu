@@ -1,4 +1,4 @@
-# Configuration ramasse Commandes (Drainer) — source unique des chemins
+﻿# Configuration ramasse Commandes (Drainer) — source unique des chemins
 # Emplacement : Nono_bleu\_CONFIG
 # Consommée aussi par suivi-commandes (via Get-CommandeDefaults)
 

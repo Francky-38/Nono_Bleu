@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Génère commandes-db.zip à partir des dossiers sources et le dépose dans Nono_bleu\_DATA.

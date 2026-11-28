@@ -508,11 +508,69 @@ function New-ReadJobs {
 }
 
 function Add-Journal {
-    param([string]$Text, [System.Drawing.Color]$Color = ([System.Drawing.Color]::Black))
-    $script:Journal.SelectionStart = $script:Journal.TextLength
-    $script:Journal.SelectionColor = $Color
-    $script:Journal.AppendText(('[{0}] {1}{2}' -f (Get-Date -Format 'HH:mm:ss'), $Text, [Environment]::NewLine))
-    $script:Journal.ScrollToCaret()
+    param(
+        [string]$Text,
+        [System.Drawing.Color]$Color = ([System.Drawing.Color]::Black),
+        $Box = $null
+    )
+    if ($null -eq $Box) {
+        $Box = $script:Journal
+    }
+    $Box.SelectionStart = $Box.TextLength
+    $Box.SelectionColor = $Color
+    $Box.AppendText(('[{0}] {1}{2}' -f (Get-Date -Format 'HH:mm:ss'), $Text, [Environment]::NewLine))
+    $Box.ScrollToCaret()
+}
+
+function Start-EvolPlanExport {
+    $oldMarket = $script:EvolOldMarketBox.Text.Trim()
+    $market = $script:EvolMarketBox.Text.Trim()
+    $rawName = $script:EvolConstitBox.Text.Trim().Trim('"')
+    if ([string]::IsNullOrWhiteSpace($oldMarket) -or -not (Test-Path -LiteralPath $oldMarket -PathType Container)) {
+        Add-Journal -Text "Dossier de l'ancien marché introuvable." -Color ([System.Drawing.Color]::DarkRed) -Box $script:EvolJournal
+        return
+    }
+    if ([string]::IsNullOrWhiteSpace($market) -or -not (Test-Path -LiteralPath $market -PathType Container)) {
+        Add-Journal -Text 'Dossier du nouveau marché introuvable.' -Color ([System.Drawing.Color]::DarkRed) -Box $script:EvolJournal
+        return
+    }
+    $fileName = [System.IO.Path]::GetFileName($rawName)
+    if ([string]::IsNullOrWhiteSpace($fileName)) {
+        Add-Journal -Text 'Indiquez le nom du fichier de constit.' -Color ([System.Drawing.Color]::DarkRed) -Box $script:EvolJournal
+        return
+    }
+    $constit = Join-Path (Join-Path $market '12- Dossier Suivi Marche') $fileName
+    if (-not (Test-Path -LiteralPath $constit -PathType Leaf)) {
+        Add-Journal -Text "Fichier de constit introuvable : $constit" -Color ([System.Drawing.Color]::DarkRed) -Box $script:EvolJournal
+        return
+    }
+
+    try {
+        $core = Join-Path $script:NonoRoot 'Préparation_export\compare_export\lib\NomenclatureCompareCore.ps1'
+        . $core
+        Add-Journal -Text "Lecture des plans et de $fileName..." -Color ([System.Drawing.Color]::DarkGreen) -Box $script:EvolJournal
+        $warnings = New-Object System.Collections.Generic.List[string]
+        $sheet = Build-EvolPlansSheet -OldMarketPath $oldMarket -NewMarketPath $market -ConstitPath $constit -Warnings $warnings
+        foreach ($warning in $warnings) {
+            Add-Journal -Text $warning -Color ([System.Drawing.Color]::DarkOrange) -Box $script:EvolJournal
+        }
+        $grid = New-Object System.Collections.Generic.List[object]
+        [void]$grid.Add($sheet.Header)
+        foreach ($line in $sheet.Rows) {
+            [void]$grid.Add($line)
+        }
+        $output = Join-Path (Join-Path $market '12- Dossier Suivi Marche') 'sortie.xlsx'
+        $bytes = [Nono.XlsxMemoryIO]::WriteNamedSheet('EvolPlans', $grid, 14)
+        if (Test-Path -LiteralPath $output) {
+            Remove-Item -LiteralPath $output -Force
+        }
+        [System.IO.File]::WriteAllBytes($output, $bytes)
+        Add-Journal -Text ("EvolPlans : {0} ancien(s), {1} nouveau(x), {2} évolution(s)." -f $sheet.Removed, $sheet.Added, $sheet.Evolved) -Color ([System.Drawing.Color]::DarkBlue) -Box $script:EvolJournal
+        Add-Journal -Text "Fichier écrit : $output" -Color ([System.Drawing.Color]::DarkGreen) -Box $script:EvolJournal
+    }
+    catch {
+        Add-Journal -Text $_.Exception.Message -Color ([System.Drawing.Color]::DarkRed) -Box $script:EvolJournal
+    }
 }
 
 function Show-OrderResult {
@@ -707,6 +765,41 @@ function Invoke-SelfTest {
     }
     if ((ConvertTo-ExcelColumnIndex 'R') -ne 18) { throw 'Colonne R.' }
     if ((ConvertTo-ExcelColumnIndex '5') -ne 5) { throw 'Colonne 5.' }
+    $core = Join-Path $script:NonoRoot 'Préparation_export\compare_export\lib\NomenclatureCompareCore.ps1'
+    . $core
+    $probe = Join-Path $env:TEMP ('evol-plan-' + [guid]::NewGuid().ToString('n'))
+    $market = Join-Path $probe 'marche'
+    $folder = Join-Path $market '12- Dossier Suivi Marche'
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    try {
+        $decoy = New-Object System.Collections.Generic.List[object]
+        [void]$decoy.Add([string[]]@('FLF : ZZZZZZZZZZ', '', ''))
+        $sheet = New-Object System.Collections.Generic.List[object]
+        [void]$sheet.Add([string[]]@('avant FLF : ABCDEFGHIJ suite FLF : ZZZZZZZZZZ', '', ''))
+        [void]$sheet.Add([string[]]@('', '9000', 'Plan-A'))
+        [void]$sheet.Add([string[]]@('', '100', 'Ignore'))
+        [void]$sheet.Add([string[]]@('FLF : ZYXWVUTSRQ', '', ''))
+        [void]$sheet.Add([string[]]@('', '9001', 'Plan-B'))
+        $book = [Nono.XlsxMemoryIO]::WriteTwoSheets('Autre', $decoy, 3, 'decomposition_dossier', $sheet, 3)
+        $constit = Join-Path $folder 'fiche.xlsx'
+        [System.IO.File]::WriteAllBytes($constit, $book)
+        $pairs = Get-IndicePlanConstitPairs -Path $constit
+        if ($pairs.Count -ne 2) { throw "Correspondances inattendues : $($pairs.Count)" }
+        if ($pairs[0].CY -ne 'ABCDEFGHIJ' -or $pairs[0].Plan -ne 'Plan-A') { throw 'Première correspondance inattendue.' }
+        if ($pairs[1].CY -ne 'ZYXWVUTSRQ' -or $pairs[1].Plan -ne 'Plan-B') { throw 'Seconde correspondance inattendue.' }
+        $rows = New-Object System.Collections.Generic.List[object]
+        [void]$rows.Add([string[]]@('CY', 'Plan'))
+        foreach ($pair in $pairs) {
+            [void]$rows.Add([string[]]@([string]$pair.CY, [string]$pair.Plan))
+        }
+        $outBytes = [Nono.XlsxMemoryIO]::WriteNamedSheet('INDICE_PLAN', $rows, 2)
+        $readBack = [Nono.XlsxMemoryIO]::ReadNamedSheet($outBytes, 'INDICE_PLAN', 2)
+        if ($readBack.Count -ne 3) { throw "sortie.xlsx inattendue : $($readBack.Count) ligne(s)." }
+        if ($readBack[1][0] -ne 'ABCDEFGHIJ' -or $readBack[2][1] -ne 'Plan-B') { throw 'Contenu INDICE_PLAN inattendu.' }
+    }
+    finally {
+        Remove-Item -LiteralPath $probe -Recurse -Force -ErrorAction SilentlyContinue
+    }
     'logique ok'
     'direct=' + $direct
 }
@@ -728,7 +821,7 @@ $form.Text = 'Application de test'
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
-$form.ClientSize = New-Object System.Drawing.Size(940, 640)
+$form.ClientSize = New-Object System.Drawing.Size(940, 700)
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $form.BackColor = [System.Drawing.Color]::White
 
@@ -743,7 +836,7 @@ function Add-FieldLabel {
     $label.Text = $Text
     $label.AutoSize = $true
     $label.Location = New-Object System.Drawing.Point($X, $Y)
-    [void]$form.Controls.Add($label)
+    [void]$script:UiParent.Controls.Add($label)
     return $label
 }
 
@@ -753,9 +846,27 @@ function Add-FieldBox {
     $box.Text = $Text
     $box.Location = New-Object System.Drawing.Point($X, $Y)
     $box.Size = New-Object System.Drawing.Size($Width, $Height)
-    [void]$form.Controls.Add($box)
+    [void]$script:UiParent.Controls.Add($box)
     return $box
 }
+
+$tabs = New-Object System.Windows.Forms.TabControl
+$tabs.Location = New-Object System.Drawing.Point(8, 8)
+$tabs.Size = New-Object System.Drawing.Size(924, 684)
+$tabs.Padding = New-Object System.Drawing.Point(12, 6)
+[void]$form.Controls.Add($tabs)
+
+$evolPage = New-Object System.Windows.Forms.TabPage
+$evolPage.Text = 'Evol plan'
+$evolPage.BackColor = [System.Drawing.Color]::White
+$evolPage.UseVisualStyleBackColor = $false
+$networkPage = New-Object System.Windows.Forms.TabPage
+$networkPage.Text = 'Fic sur réseau'
+$networkPage.BackColor = [System.Drawing.Color]::White
+$networkPage.UseVisualStyleBackColor = $false
+[void]$tabs.TabPages.Add($evolPage)
+[void]$tabs.TabPages.Add($networkPage)
+$script:UiParent = $networkPage
 
 [void](Add-FieldLabel -Text 'Fichier 1 — pilotage, suiveur de marché' -X 16 -Y 12)
 $script:Url1 = Add-FieldBox -Text $script:DefaultUrl1 -X 16 -Y 32 -Width 908 -Height 44
@@ -795,7 +906,7 @@ $script:FetchButton.Location = New-Object System.Drawing.Point(364, 222)
 $script:FetchButton.Size = New-Object System.Drawing.Size(220, 28)
 $script:FetchButton.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
 $script:FetchButton.Add_Click({ Start-ExcelRead -LookupAfter })
-[void]$form.Controls.Add($script:FetchButton)
+[void]$script:UiParent.Controls.Add($script:FetchButton)
 
 [void](Add-FieldLabel -Text 'Suiveur de marché' -X 16 -Y 264)
 $script:FollowerBox = Add-FieldBox -Text '' -X 140 -Y 260 -Width 160
@@ -815,7 +926,7 @@ $script:DemandList.FullRowSelect = $true
 $script:DemandList.GridLines = $true
 [void]$script:DemandList.Columns.Add('Problème', 440)
 [void]$script:DemandList.Columns.Add('Solution', 440)
-[void]$form.Controls.Add($script:DemandList)
+[void]$script:UiParent.Controls.Add($script:DemandList)
 
 [void](Add-FieldLabel -Text 'Journal' -X 16 -Y 482)
 $script:Journal = New-Object System.Windows.Forms.RichTextBox
@@ -824,7 +935,68 @@ $script:Journal.Location = New-Object System.Drawing.Point(16, 502)
 $script:Journal.Size = New-Object System.Drawing.Size(908, 122)
 $script:Journal.BackColor = [System.Drawing.Color]::White
 $script:Journal.Font = New-Object System.Drawing.Font('Consolas', 9)
-[void]$form.Controls.Add($script:Journal)
+[void]$script:UiParent.Controls.Add($script:Journal)
+
+$script:UiParent = $evolPage
+$tabs.SelectedTab = $evolPage
+
+[void](Add-FieldLabel -Text "Dossier de l'ancien Marché" -X 16 -Y 12)
+$script:EvolOldMarketBox = Add-FieldBox -Text "C:\Users\franc\Projects\__Exemple d'arbo_pour Nono_bleu\Exemple Marche sur serveur\AIDE BUS\ALCIS TOULOUSE 12M 22P GAZ ADAS 202501643SA" -X 16 -Y 32 -Width 780
+$script:EvolOldBrowseButton = New-Object System.Windows.Forms.Button
+$script:EvolOldBrowseButton.Text = 'Parcourir...'
+$script:EvolOldBrowseButton.Location = New-Object System.Drawing.Point(806, 30)
+$script:EvolOldBrowseButton.Size = New-Object System.Drawing.Size(100, 27)
+$script:EvolOldBrowseButton.UseVisualStyleBackColor = $false
+$script:EvolOldBrowseButton.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
+$script:EvolOldBrowseButton.Add_Click({
+    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dialog.Description = "Dossier de l'ancien marché"
+    $dialog.ShowNewFolderButton = $false
+    if ($dialog.ShowDialog() -eq 'OK') {
+        $script:EvolOldMarketBox.Text = $dialog.SelectedPath
+    }
+})
+[void]$script:UiParent.Controls.Add($script:EvolOldBrowseButton)
+
+[void](Add-FieldLabel -Text 'Dossier du nouveau Marché' -X 16 -Y 68)
+$script:EvolMarketBox = Add-FieldBox -Text "C:\Users\franc\Projects\__Exemple d'arbo_pour Nono_bleu\Exemple Marche sur serveur\AIDE BUS\ANGERS 12M ADAS 202600463SA" -X 16 -Y 88 -Width 780
+$script:EvolBrowseButton = New-Object System.Windows.Forms.Button
+$script:EvolBrowseButton.Text = 'Parcourir...'
+$script:EvolBrowseButton.Location = New-Object System.Drawing.Point(806, 86)
+$script:EvolBrowseButton.Size = New-Object System.Drawing.Size(100, 27)
+$script:EvolBrowseButton.UseVisualStyleBackColor = $false
+$script:EvolBrowseButton.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
+$script:EvolBrowseButton.Add_Click({
+    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dialog.Description = 'Dossier du nouveau marché'
+    $dialog.ShowNewFolderButton = $false
+    if ($dialog.ShowDialog() -eq 'OK') {
+        $script:EvolMarketBox.Text = $dialog.SelectedPath
+    }
+})
+[void]$script:UiParent.Controls.Add($script:EvolBrowseButton)
+
+[void](Add-FieldLabel -Text 'Nom du fichier de constit' -X 16 -Y 124)
+$script:EvolConstitBox = Add-FieldBox -Text 'Exemple de FDC.xlsx' -X 210 -Y 120 -Width 420
+[void](Add-FieldLabel -Text 'à côté de COLONNE C et PLAN ELEC — onglet decomposition_dossier' -X 16 -Y 150)
+
+$script:EvolRunButton = New-Object System.Windows.Forms.Button
+$script:EvolRunButton.Text = 'Générer sortie.xlsx'
+$script:EvolRunButton.Location = New-Object System.Drawing.Point(16, 178)
+$script:EvolRunButton.Size = New-Object System.Drawing.Size(890, 32)
+$script:EvolRunButton.UseVisualStyleBackColor = $false
+$script:EvolRunButton.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
+$script:EvolRunButton.Add_Click({ Start-EvolPlanExport })
+[void]$script:UiParent.Controls.Add($script:EvolRunButton)
+
+[void](Add-FieldLabel -Text 'Journal' -X 16 -Y 220)
+$script:EvolJournal = New-Object System.Windows.Forms.RichTextBox
+$script:EvolJournal.ReadOnly = $true
+$script:EvolJournal.Location = New-Object System.Drawing.Point(16, 242)
+$script:EvolJournal.Size = New-Object System.Drawing.Size(890, 360)
+$script:EvolJournal.BackColor = [System.Drawing.Color]::White
+$script:EvolJournal.Font = New-Object System.Drawing.Font('Consolas', 9)
+[void]$script:UiParent.Controls.Add($script:EvolJournal)
 
 $form.Add_Shown({
     $form.BeginInvoke([action]{

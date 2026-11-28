@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 
 $script:CompilV1IndexColumnIndex = 4      # colonne 5 V1 : index de jointure
 $script:CompilCopiedColumnCount = 19      # colonnes 1-19 recopiees telles quelles

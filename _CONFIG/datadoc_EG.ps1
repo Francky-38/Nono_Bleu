@@ -1,4 +1,4 @@
-# Configuration DataDoc — EG (ramasse Drainer + consultation SearchGui)
+﻿# Configuration DataDoc — EG (ramasse Drainer + consultation SearchGui)
 # Emplacement : Nono_bleu\_CONFIG
 
 $ProjectsRoot = Split-Path -Parent $PSScriptRoot

@@ -1,4 +1,4 @@
-# ===== SCRIPT DE COLLECTE DES LIENS ENTRE AFFAIRES =====
+﻿# ===== SCRIPT DE COLLECTE DES LIENS ENTRE AFFAIRES =====
 # Projet LinkMarches
 # Objectif : Cartographier les liens entre affaires dans l'arborescence serveur
 

@@ -1,4 +1,4 @@
-Add-Type -AssemblyName PresentationCore
+﻿Add-Type -AssemblyName PresentationCore
 
 # Recuperer le chemin du dossier ou se trouve le script
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path

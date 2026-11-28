@@ -1,12 +1,12 @@
-<#
+﻿<#
 .SYNOPSIS
-    Exemple de fonction PowerShell rÃ©utilisable
+    Exemple de fonction PowerShell réutilisable
 
 .DESCRIPTION
-    Cette fonction dÃ©montre la structure recommandÃ©e pour les fonctions du projet
+    Cette fonction démontre la structure recommandée pour les fonctions du projet
 
 .PARAMETER Message
-    Le message Ã  afficher
+    Le message à afficher
 
 .EXAMPLE
     Get-WelcomeMessage -Message "Bienvenue!"
@@ -14,10 +14,10 @@
 
 <#
 .SYNOPSIS
-    RÃ©cupÃ¨re la version du projet depuis les tags Git
+    Récupère la version du projet depuis les tags Git
 
 .DESCRIPTION
-    Utilise git describe pour obtenir le tag le plus rÃ©cent du projet
+    Utilise git describe pour obtenir le tag le plus récent du projet
 
 .EXAMPLE
     Get-ProjectVersion
@@ -64,31 +64,31 @@ function Get-WelcomeMessage {
 
 <#
 .SYNOPSIS
-    Affiche les informations du systÃ¨me
+    Affiche les informations du système
 
 .DESCRIPTION
-    RÃ©cupÃ¨re et affiche les informations systÃ¨me
+    Récupère et affiche les informations système
 
 .EXAMPLE
     Get-SystemInfo
 #>
 
 function Get-SystemInfo {
-    Write-Host "`n--- Informations SystÃ¨me ---" -ForegroundColor DarkYellow
-    Write-Host "Nom d'hÃ´te: $(hostname)" -ForegroundColor Black
+    Write-Host "`n--- Informations Système ---" -ForegroundColor DarkYellow
+    Write-Host "Nom d'hôte: $(hostname)" -ForegroundColor Black
     Write-Host "PowerShell: $($PSVersionTable.PSVersion)" -ForegroundColor Black
     Write-Host "OS: $([System.Environment]::OSVersion.VersionString)" -ForegroundColor Black
     Write-Host "Utilisateur: $($env:USERNAME)" -ForegroundColor Black
-    Write-Host "RÃ©pertoire: $(Get-Location)" -ForegroundColor Black
+    Write-Host "Répertoire: $(Get-Location)" -ForegroundColor Black
 }
 
 
 <#
 .SYNOPSIS
-    Construit les index de recherche en mÃ©moire Ã  partir des entrÃ©es brutes (usage interne)
+    Construit les index de recherche en mémoire à partir des entrées brutes (usage interne)
 
 .DESCRIPTION
-    CrÃ©e ReferenceIndex, AffaireIndex et PagesFlat pour la recherche rapide.
+    Crée ReferenceIndex, AffaireIndex et PagesFlat pour la recherche rapide.
 #>
 function Build-SearchIndexes {
     param([Parameter(Mandatory=$true)] $AllEntries)
@@ -104,7 +104,7 @@ function Build-SearchIndexes {
         }
 
         foreach ($Page in $Entry.Pages) {
-            # Extraire les valeurs des rÃ©fÃ©rences pour stocker uniquement les strings
+            # Extraire les valeurs des références pour stocker uniquement les strings
             $ReferenceValues = @($Page.References | ForEach-Object { $_.Value })
             
             $PageKey = @{
@@ -116,7 +116,7 @@ function Build-SearchIndexes {
                 Auteur = $Entry.Auteur
                 PageName = $Page.Name
                 References = $ReferenceValues  # Stocker les valeurs uniquement pour la recherche
-                ReferenceDetails = $Page.References  # Garder les dÃ©tails (Value+Type) pour les affichages
+                ReferenceDetails = $Page.References  # Garder les détails (Value+Type) pour les affichages
                 PageNumber = if ($Page.Name -match 'slide(\d+)') { [int]$Matches[1] } else { 0 }
             }
 
@@ -143,7 +143,7 @@ function Build-SearchIndexes {
 
 <#
 .SYNOPSIS
-    Charge les donnÃ©es prÃ©-indexÃ©es depuis un fichier ZIP
+    Charge les données pré-indexées depuis un fichier ZIP
 
 .DESCRIPTION
     Extrait le CLIXML du ZIP et charge les index en memoire (format genere par le Drainer / Export-PptxReferencesFromTree)
@@ -717,12 +717,93 @@ function Get-DataDocCommandeNumber {
     return $text.Substring($text.Length - 11)
 }
 
+function Get-DataDocCommandeTokens {
+    param([string]$Text)
+
+    $found = New-Object System.Collections.Generic.List[string]
+    foreach ($part in ([string]$Text -split ';')) {
+        $token = $part.Trim()
+        if (-not [string]::IsNullOrWhiteSpace($token)) {
+            [void]$found.Add($token)
+        }
+    }
+    $result = New-Object string[] $found.Count
+    for ($i = 0; $i -lt $found.Count; $i++) {
+        $result[$i] = $found[$i]
+    }
+    Write-Output -NoEnumerate $result
+}
+
+function Test-DataDocCommandeSelected {
+    param(
+        [AllowNull()][string]$Commande,
+        $Tokens
+    )
+
+    $tokenList = $Tokens
+    if ($null -eq $tokenList) { return $true }
+    if ($tokenList -is [string]) { $tokenList = @($tokenList) }
+    $pending = 0
+    foreach ($token in $tokenList) {
+        if (-not [string]::IsNullOrWhiteSpace([string]$token)) { $pending++ }
+    }
+    if ($pending -eq 0) { return $true }
+
+    $value = ([string]$Commande).Trim()
+    if ([string]::IsNullOrWhiteSpace($value)) { return $false }
+    foreach ($token in $tokenList) {
+        $wanted = ([string]$token).Trim()
+        if ([string]::IsNullOrWhiteSpace($wanted)) { continue }
+        if ($value.Equals($wanted, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+        if ($value.Length -ge 6 -and $wanted.Length -ge 6) {
+            if ($value.StartsWith($wanted, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+            if ($wanted.StartsWith($value, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+        }
+    }
+    return $false
+}
+
+function Get-DataDocCommandeBilanText {
+    param($Grid, $Tokens)
+
+    $tokenList = $Tokens
+    if ($tokenList -is [string]) { $tokenList = @($tokenList) }
+    $lines = New-Object System.Collections.Generic.List[string]
+    $hitCount = 0
+    $asked = 0
+    foreach ($token in $tokenList) {
+        $wanted = ([string]$token).Trim()
+        if ([string]::IsNullOrWhiteSpace($wanted)) { continue }
+        $asked++
+        $rows = 0
+        if ($null -ne $Grid) {
+            foreach ($row in $Grid.Rows) {
+                if ($row.IsNewRow) { continue }
+                $commande = [string]$row.Cells[1].Value
+                if (Test-DataDocCommandeSelected -Commande $commande -Tokens @($wanted)) {
+                    $rows++
+                }
+            }
+        }
+        if ($rows -gt 0) {
+            $hitCount++
+            [void]$lines.Add($wanted + ' : ' + $rows + ' ligne(s)')
+        }
+        else {
+            [void]$lines.Add($wanted + ' : absente')
+        }
+    }
+    $title = 'Commandes trouv' + [char]233 + 'es : ' + $hitCount + ' / ' + $asked
+    if ($lines.Count -eq 0) { return $title }
+    return ($title + "`r`n`r`n" + ($lines.ToArray() -join "`r`n"))
+}
+
 <#
 .SYNOPSIS
-    Interface interactive de recherche de rÃ©fÃ©rences
+    Interface interactive de recherche de références
 
 .DESCRIPTION
-    Affiche un menu interactif pour rechercher des rÃ©fÃ©rences dans le fichier XML
+    Affiche un menu interactif pour rechercher des références dans le fichier XML
 
 .PARAMETER DataPath
     Chemin du fichier ZIP (base sans extension ou chemin complet .zip)
@@ -730,6 +811,49 @@ function Get-DataDocCommandeNumber {
 .EXAMPLE
     Show-SearchGui -DataPath "D:\W\Iveco\RefServeur"
 #>
+
+function Sort-DataDocReferenceGrid {
+    param($Grid)
+
+    if ($null -eq $Grid) { return }
+    $count = 0
+    try { $count = $Grid.Rows.Count } catch { return }
+    if ($count -lt 2) { return }
+
+    $items = New-Object System.Collections.Generic.List[object]
+    $index = 0
+    foreach ($row in $Grid.Rows) {
+        if ($row.IsNewRow) { continue }
+        $values = New-Object 'object[]' 10
+        for ($c = 0; $c -lt 10; $c++) {
+            $values[$c] = $row.Cells[$c].Value
+        }
+        $page = 0
+        [void][int]::TryParse(([string]$values[5]), [ref]$page)
+        $dateText = [string]$values[7]
+        if ([string]::IsNullOrWhiteSpace($dateText)) { $dateText = '' }
+        [void]$items.Add([pscustomobject]@{
+            Date = $dateText
+            Page = $page
+            Order = $index
+            Values = $values
+        })
+        $index++
+    }
+
+    $sorted = @($items | Sort-Object -Property @{ Expression = 'Date'; Descending = $true }, @{ Expression = 'Page'; Descending = $false }, @{ Expression = 'Order'; Descending = $false })
+    $Grid.Rows.Clear()
+    foreach ($item in $sorted) {
+        $rowIndex = $Grid.Rows.Add()
+        for ($c = 0; $c -lt 10; $c++) {
+            $Grid.Rows[$rowIndex].Cells[$c].Value = $item.Values[$c]
+        }
+    }
+    try {
+        $Grid.Columns['Date'].HeaderCell.SortGlyphDirection = [System.Windows.Forms.SortOrder]::Descending
+    }
+    catch { }
+}
 
 function Show-SearchGui {
     param(
@@ -819,54 +943,66 @@ function Show-SearchGui {
 
     Update-DataDocLoadingUi -Context $LoadingUi -Text ('Pr' + [char]233 + "paration de l'interface...")
 
-    # Panel supÃ©rieur (recherche) :
-    # RÃ©fÃ©rence(s) | Crit. MarchÃ© | Page/Doc (empilÃ©s) | tt/partie (empilÃ©s) | boutons | icÃ´ne | Base
+    # Panel supérieur (recherche) :
+    # Référence(s) | Crit. Marché | Page/Doc (empilés) | tt/partie (empilés) | boutons | icône | Base
     $SearchPanel = New-Object System.Windows.Forms.Panel
     $SearchPanel.Location = New-Object System.Drawing.Point(10, 10)
     $SearchPanel.Size = New-Object System.Drawing.Size(1320, 58)
     $SearchPanel.BackColor = [System.Drawing.Color]::White
     $SearchPanel.BorderStyle = "Fixed3D"
     
-    # Ajouter une info-bulle sur le SearchPanel avec le nom du dÃ©veloppeur
+    # Ajouter une info-bulle sur le SearchPanel avec le nom du développeur
     $ToolTip = New-Object System.Windows.Forms.ToolTip
     $ToolTip.SetToolTip($SearchPanel, "D" + [char]233 + "velopp" + [char]233 + " par : Franck Ginhoux")
 
-    # Label pour RÃ©fÃ©rences
+    # Label pour Références
     $Label = New-Object System.Windows.Forms.Label
     $Label.Text = "R" + [char]233 + "f" + [char]233 + "rence(s):"
     $Label.Location = New-Object System.Drawing.Point(8, 18)
     $Label.Size = New-Object System.Drawing.Size(95, 20)
     $Label.Font = New-Object System.Drawing.Font("Arial", 10, [System.Drawing.FontStyle]::Bold)
 
-    # TextBox pour RÃ©fÃ©rences
+    # TextBox pour Références
     $TextBox = New-Object System.Windows.Forms.TextBox
     $TextBox.Location = New-Object System.Drawing.Point(103, 16)
-    $TextBox.Size = New-Object System.Drawing.Size(415, 25)
+    $TextBox.Size = New-Object System.Drawing.Size(344, 25)
     $TextBox.Font = New-Object System.Drawing.Font("Arial", 10)
 
-    # Label pour Crit. MarchÃ©
+    # Label pour Crit. Marché
     $LabelMarket = New-Object System.Windows.Forms.Label
     $LabelMarket.Text = "Crit. March" + [char]233 + ":"
-    $LabelMarket.Location = New-Object System.Drawing.Point(530, 18)
+    $LabelMarket.Location = New-Object System.Drawing.Point(456, 18)
     $LabelMarket.Size = New-Object System.Drawing.Size(95, 20)
     $LabelMarket.Font = New-Object System.Drawing.Font("Arial", 10, [System.Drawing.FontStyle]::Bold)
 
-    # Ajouter une info-bulle sur le LabelMarket pour aider Ã  la saisie
+    # Ajouter une info-bulle sur le LabelMarket pour aider à la saisie
     $ToolTip = New-Object System.Windows.Forms.ToolTip
     $ToolTip.SetToolTip($LabelMarket, "_ pour exclure le crit" + [char]232 + "re")
 
-    # TextBox pour Crit. MarchÃ©
+    # TextBox pour Crit. Marché
     $TextBoxMarket = New-Object System.Windows.Forms.TextBox
-    $TextBoxMarket.Location = New-Object System.Drawing.Point(633, 16)
-    $TextBoxMarket.Size = New-Object System.Drawing.Size(168, 25)
+    $TextBoxMarket.Location = New-Object System.Drawing.Point(554, 16)
+    $TextBoxMarket.Size = New-Object System.Drawing.Size(72, 25)
     $TextBoxMarket.Font = New-Object System.Drawing.Font("Arial", 10)
+
+    $LabelCmd = New-Object System.Windows.Forms.Label
+    $LabelCmd.Text = "Cmd(s):"
+    $LabelCmd.Location = New-Object System.Drawing.Point(634, 18)
+    $LabelCmd.Size = New-Object System.Drawing.Size(62, 20)
+    $LabelCmd.Font = New-Object System.Drawing.Font("Arial", 10, [System.Drawing.FontStyle]::Bold)
+    $ToolTip.SetToolTip($LabelCmd, "Plusieurs commandes separees par ;")
+
+    $TextBoxCmd = New-Object System.Windows.Forms.TextBox
+    $TextBoxCmd.Location = New-Object System.Drawing.Point(698, 16)
+    $TextBoxCmd.Size = New-Object System.Drawing.Size(187, 25)
+    $TextBoxCmd.Font = New-Object System.Drawing.Font("Arial", 10)
 
     $script:SopSearchByDoc = $false
     $script:SopSearchByPartie = $false
 
-    # Groupe Page / Doc (empilÃ©s) â€” Panel sÃ©parÃ© pour l'exclusivitÃ© des radios
+    # Groupe Page / Doc (empilés) — Panel séparé pour l'exclusivité des radios
     $PanelPageDoc = New-Object System.Windows.Forms.Panel
-    $PanelPageDoc.Location = New-Object System.Drawing.Point(811, 4)
+    $PanelPageDoc.Location = New-Object System.Drawing.Point(893, 4)
     $PanelPageDoc.Size = New-Object System.Drawing.Size(60, 50)
     $PanelPageDoc.BackColor = [System.Drawing.Color]::White
 
@@ -893,9 +1029,9 @@ function Show-SearchGui {
     $PanelPageDoc.Controls.Add($RadioPage)
     $PanelPageDoc.Controls.Add($RadioDoc)
 
-    # Groupe tt / partie (empilÃ©s) â€” rÃ©servÃ© pour usage futur
+    # Groupe tt / partie (empilés) — réservé pour usage futur
     $PanelTtPartie = New-Object System.Windows.Forms.Panel
-    $PanelTtPartie.Location = New-Object System.Drawing.Point(877, 4)
+    $PanelTtPartie.Location = New-Object System.Drawing.Point(959, 4)
     $PanelTtPartie.Size = New-Object System.Drawing.Size(70, 50)
     $PanelTtPartie.BackColor = [System.Drawing.Color]::White
 
@@ -931,7 +1067,7 @@ function Show-SearchGui {
     # Bouton Rechercher
     $SearchButton = New-Object System.Windows.Forms.Button
     $SearchButton.Text = "Rechercher"
-    $SearchButton.Location = New-Object System.Drawing.Point(957, 12)
+    $SearchButton.Location = New-Object System.Drawing.Point(1035, 12)
     $SearchButton.Size = New-Object System.Drawing.Size(100, 30)
     $SearchButton.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
     $SearchButton.UseVisualStyleBackColor = $false
@@ -939,7 +1075,7 @@ function Show-SearchGui {
     $SearchButton.FlatStyle = "Flat"
 
     $ChanceButton = New-Object System.Windows.Forms.Button
-    $ChanceButton.Location = New-Object System.Drawing.Point(1065, 15)
+    $ChanceButton.Location = New-Object System.Drawing.Point(1141, 15)
     $ChanceButton.Size = New-Object System.Drawing.Size(24, 24)
     $ChanceButton.FlatStyle = "Flat"
     $ChanceButton.FlatAppearance.BorderSize = 0
@@ -965,7 +1101,7 @@ function Show-SearchGui {
 
     $LogoBox = New-Object System.Windows.Forms.PictureBox
     $LogoBox.Size = New-Object System.Drawing.Size(30, 30)
-    $LogoBox.Location = New-Object System.Drawing.Point(1097, 12)
+    $LogoBox.Location = New-Object System.Drawing.Point(1169, 12)
     $LogoBox.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
     $LogoBox.Cursor = [System.Windows.Forms.Cursors]::Help
     $LogoBox.BackColor = $SearchPanel.BackColor
@@ -983,12 +1119,12 @@ function Show-SearchGui {
     $LogoToolTip.InitialDelay = 200
     $LogoToolTip.SetToolTip($LogoBox, 'R' + [char]233 + 'alis' + [char]233 + ' par Franck Ginhoux')
 
-    # Label info base de donnÃ©es
+    # Label info base de données
     $BaseInfoLabel = New-Object System.Windows.Forms.Label
     $BaseInfoLabel.Text = "Base : $($Config.BaseName)"
-    $BaseInfoLabel.Location = New-Object System.Drawing.Point(1135, 12)
-    $BaseInfoLabel.Size = New-Object System.Drawing.Size(175, 30)
-    $BaseInfoLabel.Font = New-Object System.Drawing.Font("Arial", 12, [System.Drawing.FontStyle]::Italic)
+    $BaseInfoLabel.Location = New-Object System.Drawing.Point(1202, 12)
+    $BaseInfoLabel.Size = New-Object System.Drawing.Size(112, 30)
+    $BaseInfoLabel.Font = New-Object System.Drawing.Font("Arial", 9, [System.Drawing.FontStyle]::Italic)
     $BaseInfoLabel.TextAlign = "MiddleRight"
     $BaseInfoLabel.ForeColor = [System.Drawing.Color]::DarkGray
 
@@ -996,6 +1132,8 @@ function Show-SearchGui {
     $SearchPanel.Controls.Add($TextBox)
     $SearchPanel.Controls.Add($LabelMarket)
     $SearchPanel.Controls.Add($TextBoxMarket)
+    $SearchPanel.Controls.Add($LabelCmd)
+    $SearchPanel.Controls.Add($TextBoxCmd)
     $SearchPanel.Controls.Add($PanelPageDoc)
     $SearchPanel.Controls.Add($PanelTtPartie)
     $SearchPanel.Controls.Add($SearchButton)
@@ -1003,7 +1141,7 @@ function Show-SearchGui {
     $SearchPanel.Controls.Add($LogoBox)
     $SearchPanel.Controls.Add($BaseInfoLabel)
 
-    # DataGridView pour les rÃ©sultats
+    # DataGridView pour les résultats
     $DataGridView = New-Object System.Windows.Forms.DataGridView
     $DataGridView.Location = New-Object System.Drawing.Point(10, 78)
     $DataGridView.Size = New-Object System.Drawing.Size(1320, 412)
@@ -1038,7 +1176,7 @@ function Show-SearchGui {
     $DataGridView.Columns[9].Name = "PathPptx"
     $DataGridView.Columns[9].Visible = $false  # Masquer cette colonne
 
-    # En-tÃªte
+    # En-tête
     $DataGridView.ColumnHeadersDefaultCellStyle.BackColor = [System.Drawing.Color]::DarkBlue
     $DataGridView.ColumnHeadersDefaultCellStyle.ForeColor = [System.Drawing.Color]::White
     $DataGridView.ColumnHeadersDefaultCellStyle.Font = New-Object System.Drawing.Font("Arial", 10, [System.Drawing.FontStyle]::Bold)
@@ -1090,7 +1228,7 @@ function Show-SearchGui {
         [void]$DataGridView.Rows.Add($row.Marche, '', $row.Modele, '', $row.Sop, '', '', $row.Date, $row.Stats, '')
     }
 
-    # Ã‰vÃ©nement du bouton Rechercher
+    # Événement du bouton Rechercher
     $SearchButton.Add_Click({
         $SearchInput = $TextBox.Text.Trim()
         
@@ -1099,7 +1237,7 @@ function Show-SearchGui {
             return
         }
 
-        # Diviser les rÃ©fÃ©rences par ';' et nettoyer chaque terme
+        # Diviser les références par ';' et nettoyer chaque terme
         $SearchTerms = @($SearchInput -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
         
         if ($SearchTerms.Count -eq 0) {
@@ -1107,13 +1245,13 @@ function Show-SearchGui {
             return
         }
 
-        # RÃ©cupÃ©rer le critÃ¨re marchÃ©
+        # Récupérer le critère marché
         $MarketCriteria = $TextBoxMarket.Text.Trim()
         $IsNegativeMarketFilter = $false
         $MarketFilterValue = ""
         
         if (-not [string]::IsNullOrEmpty($MarketCriteria)) {
-            # VÃ©rifier si c'est un filtre nÃ©gatif (commence par _)
+            # Vérifier si c'est un filtre négatif (commence par _)
             if ($MarketCriteria.StartsWith("_")) {
                 $IsNegativeMarketFilter = $true
                 $MarketFilterValue = $MarketCriteria.Substring(1)
@@ -1122,6 +1260,8 @@ function Show-SearchGui {
                 $MarketFilterValue = $MarketCriteria
             }
         }
+
+        $CommandeTokens = Get-DataDocCommandeTokens -Text $TextBoxCmd.Text
 
         $Form.Text = "Recherche En cours..."
         $DataGridView.Rows.Clear()
@@ -1193,13 +1333,14 @@ function Show-SearchGui {
                 $modeleDoc = Resolve-SopCommandeModele -Affaire $sample.Affaire -Lookup $CommandeModeleLookup
                 $auteurDoc = Resolve-DataDocAuteurName -Pa $sample.Auteur -Lookup $AuteurLookup
                 $commandeDoc = Get-DataDocCommandeNumber -Marche $sample.Affaire
+                if (-not (Test-DataDocCommandeSelected -Commande $commandeDoc -Tokens $CommandeTokens)) { continue }
                 $DataGridView.Rows.Add($sample.Affaire, $commandeDoc, $modeleDoc, $sample.Poste, $sample.SOP, 1, $auteurDoc, $sample.DateModification, $RefCount, $sample.Path)
                 $FoundCount++
             }
         }
         else {
 
-        # Optimisation avec index: si une seule rÃ©fÃ©rence, utiliser l'index direct
+        # Optimisation avec index: si une seule référence, utiliser l'index direct
         if ($SearchTerms.Count -eq 1) {
             # Recherche simple rapide par index (identique en tt ou partie)
             $Term = $SearchTerms[0]
@@ -1207,7 +1348,7 @@ function Show-SearchGui {
             
             if ($MatchedPages) {
                 foreach ($Page in $MatchedPages) {
-                    # Appliquer le filtre marchÃ©
+                    # Appliquer le filtre marché
                     $AffaireMatchesMarketFilter = $true
                     if (-not [string]::IsNullOrEmpty($MarketFilterValue)) {
                         if ($IsNegativeMarketFilter) {
@@ -1228,15 +1369,16 @@ function Show-SearchGui {
                         $modelePage = Resolve-SopCommandeModele -Affaire $Page.Affaire -Lookup $CommandeModeleLookup
                         $auteurPage = Resolve-DataDocAuteurName -Pa $Page.Auteur -Lookup $AuteurLookup
                         $commandePage = Get-DataDocCommandeNumber -Marche $Page.Affaire
+                        if (-not (Test-DataDocCommandeSelected -Commande $commandePage -Tokens $CommandeTokens)) { continue }
                         $DataGridView.Rows.Add($Page.Affaire, $commandePage, $modelePage, $Page.Poste, $Page.SOP, $Page.PageNumber, $auteurPage, $Page.DateModification, $RefCount, $Page.Path)
                         $FoundCount++
                     }
                 }
             }
         } else {
-            # Recherche multi-rÃ©fÃ©rence : tt = toutes les refs ; partie = au moins une
+            # Recherche multi-référence : tt = toutes les refs ; partie = au moins une
             foreach ($Page in $PagesFlat) {
-                # Appliquer le filtre marchÃ©
+                # Appliquer le filtre marché
                 $AffaireMatchesMarketFilter = $true
                 if (-not [string]::IsNullOrEmpty($MarketFilterValue)) {
                     if ($IsNegativeMarketFilter) {
@@ -1277,6 +1419,7 @@ function Show-SearchGui {
                 $modeleMulti = Resolve-SopCommandeModele -Affaire $Page.Affaire -Lookup $CommandeModeleLookup
                 $auteurMulti = Resolve-DataDocAuteurName -Pa $Page.Auteur -Lookup $AuteurLookup
                 $commandeMulti = Get-DataDocCommandeNumber -Marche $Page.Affaire
+                if (-not (Test-DataDocCommandeSelected -Commande $commandeMulti -Tokens $CommandeTokens)) { continue }
                 $DataGridView.Rows.Add($Page.Affaire, $commandeMulti, $modeleMulti, $Page.Poste, $Page.SOP, $Page.PageNumber, $auteurMulti, $Page.DateModification, $RefCount, $Page.Path)
                 $FoundCount++
             }
@@ -1284,9 +1427,13 @@ function Show-SearchGui {
 
         }
 
-        # Trier par DateModification (dÃ©croissant - plus rÃ©centes en haut)
+        # Trier par DateModification (décroissant - plus récentes en haut)
         if ($DataGridView.Rows.Count -gt 0) {
-            $DataGridView.Sort($DataGridView.Columns["Date"], [System.ComponentModel.ListSortDirection]::Descending)
+            Sort-DataDocReferenceGrid -Grid $DataGridView
+        }
+        if ($CommandeTokens.Length -gt 0) {
+            $bilan = Get-DataDocCommandeBilanText -Grid $DataGridView -Tokens $CommandeTokens
+            [System.Windows.Forms.MessageBox]::Show($bilan, 'Bilan des commandes', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
         }
         
         $SearchDuration = (Get-Date) - $SearchStartTime
@@ -1294,7 +1441,7 @@ function Show-SearchGui {
     
     })
 
-    # Ã‰vÃ©nement du bouton RÃ©initialiser
+    # Événement du bouton Réinitialiser
     $ChanceButton.Add_Click({
         $clipText = ""
         try {
@@ -1314,6 +1461,7 @@ function Show-SearchGui {
 
         $TextBox.Text = $clipText
         $TextBoxMarket.Text = ""
+        $TextBoxCmd.Text = ""
         $RadioPage.Checked = $true
         $script:SopSearchByDoc = $false
         $RadioTt.Checked = $true
@@ -1354,18 +1502,18 @@ function Show-SearchGui {
         }
     })
 
-    # Ã‰vÃ©nement Enter dans la textbox
+    # Événement Enter dans la textbox
     $TextBox.Add_KeyDown({
         if ($_.KeyCode -eq "Return") {
             $SearchButton.PerformClick()
         }
     })
 
-    # Ã‰vÃ©nement double-clic sur une cellule de la colonne SOP pour ouvrir le fichier
+    # Événement double-clic sur une cellule de la colonne SOP pour ouvrir le fichier
     $DataGridView.Add_CellDoubleClick({
         $RowIndex = $_.RowIndex
         
-        # Colonne 0 = MarchÃ© (Affaire)
+        # Colonne 0 = Marché (Affaire)
         if ($_.ColumnIndex -eq 0) {
             $Affaire = $DataGridView.Rows[$RowIndex].Cells[0].Value
             
@@ -1400,7 +1548,7 @@ function Show-SearchGui {
                 }
             }
             
-            # Si pas trouvÃ© avec SubPathStructures, essayer directement dans l'Affaire
+            # Si pas trouvé avec SubPathStructures, essayer directement dans l'Affaire
             if (-not $PostePath) {
                 $PostePath = Join-Path -Path $Config.ExtractionRootPath -ChildPath $Affaire | Join-Path -ChildPath $Poste
             }
@@ -1449,7 +1597,7 @@ function Show-SearchGui {
                     [System.Windows.Forms.MessageBox]::Show("Erreur lors de l'ouverture: $_", "Erreur", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error)
                 }
                 finally {
-                    # LibÃ©rer les objets COM
+                    # Libérer les objets COM
                     if ($presentation) { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($presentation) | Out-Null }
                     if ($pp) { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($pp) | Out-Null }
                     [GC]::Collect()
@@ -1462,7 +1610,7 @@ function Show-SearchGui {
         
     })
 
-    <# Ã‰vÃ©nement MouseMove pour afficher le chemin du fichier en survolant la colonne SOP
+    <# Événement MouseMove pour afficher le chemin du fichier en survolant la colonne SOP
     $DataGridView.Add_MouseMove({
         $HitTest = $DataGridView.HitTest($_.X, $_.Y)
         
@@ -1478,7 +1626,7 @@ function Show-SearchGui {
     })
     #>
     
-    # Ajouter les contrÃ´les Ã  la forme
+    # Ajouter les contrôles à la forme
     $Form.Controls.Add($SearchPanel)
     $Form.Controls.Add($DataGridView)
 
@@ -1494,13 +1642,13 @@ function Export-PptxTextContent {
         [string]$OutputPath = ""
     )
 
-    # VÃ©rifier que le fichier existe
+    # Vérifier que le fichier existe
     if (-not (Test-Path -Path $PptxPath)) {
         Write-Host "Erreur: Le fichier '$PptxPath' n'existe pas" -ForegroundColor Red
         return
     }
 
-    # DÃ©terminer le dossier de sortie
+    # Déterminer le dossier de sortie
     if ([string]::IsNullOrEmpty($OutputPath)) {
         $OutputPath = Split-Path -Path $PptxPath
     }
@@ -1512,7 +1660,7 @@ function Export-PptxTextContent {
     Write-Host "Source: $PptxPath" -ForegroundColor DarkCyan
     Write-Host "Sortie: $OutputFile" -ForegroundColor DarkCyan
 
-    # CrÃ©er un dossier temporaire
+    # Créer un dossier temporaire
     $TempDir = Join-Path -Path $env:TEMP -ChildPath "PPTX_Extract_$(Get-Random)"
     New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
     
@@ -1521,7 +1669,7 @@ function Export-PptxTextContent {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [System.IO.Compression.ZipFile]::ExtractToDirectory($PptxPath, $TempDir)
         
-        # CrÃ©er le fichier XML de sortie
+        # Créer le fichier XML de sortie
         $XmlOutput = New-Object System.Xml.XmlDocument
         $Root = $XmlOutput.CreateElement("Contenu")
         $XmlOutput.AppendChild($Root) | Out-Null
@@ -1540,7 +1688,7 @@ function Export-PptxTextContent {
                     $XmlContent = [System.Xml.XmlDocument]::new()
                     $XmlContent.Load($XmlFile.FullName)
                     
-                    # RÃ©cupÃ©rer tous les nÅ“uds <a:t> avec gestion du namespace
+                    # Récupérer tous les nœuds <a:t> avec gestion du namespace
                     $NamespaceManager = New-Object System.Xml.XmlNamespaceManager($XmlContent.NameTable)
                     $NamespaceManager.AddNamespace("a", "http://schemas.openxmlformats.org/drawingml/2006/main")
                     $TextNodes = $XmlContent.SelectNodes("//a:t", $NamespaceManager)
@@ -1548,8 +1696,8 @@ function Export-PptxTextContent {
                     foreach ($TextNode in $TextNodes) {
                         $Text = $TextNode.InnerText.Trim()
                         
-                        # VÃ©rifier si le texte est une rÃ©fÃ©rence valide
-                        # Format: [TRS]?\d{5,10} (optionnellement T, R ou S suivi de 5 Ã  10 chiffres)
+                        # Vérifier si le texte est une référence valide
+                        # Format: [TRS]?\d{5,10} (optionnellement T, R ou S suivi de 5 à 10 chiffres)
                         if ($Text -match '^[TRS]?\d{5,10}$') {
                             $Entry = $XmlOutput.CreateElement("Entree")
                             
@@ -1600,17 +1748,17 @@ function Export-PptxTextContent {
 
 <#
 .SYNOPSIS
-    Ouvre un fichier PowerPoint Ã  la page spÃ©cifiÃ©e via VBScript
+    Ouvre un fichier PowerPoint à la page spécifiée via VBScript
 
 .DESCRIPTION
-    CrÃ©e un VBScript temporaire pour ouvrir PowerPoint Ã  la slide spÃ©cifique
+    Crée un VBScript temporaire pour ouvrir PowerPoint à la slide spécifique
     Cette approche est plus fiable que la COM PowerPoint directe
 
 .PARAMETER FilePath
     Chemin complet du fichier PPTX
 
 .PARAMETER SlideNumber
-    NumÃ©ro de la slide Ã  afficher
+    Numéro de la slide à afficher
 
 .EXAMPLE
     Open-PowerPointAtSlide -FilePath "D:\file.pptx" -SlideNumber 5
@@ -1622,13 +1770,13 @@ function Open-PowerPointAtSlide {
         [int]$SlideNumber
     )
     
-    # VÃ©rifier que le fichier existe
+    # Vérifier que le fichier existe
     if (-not (Test-Path $FilePath)) {
         [System.Windows.Forms.MessageBox]::Show("Fichier non trouve: $FilePath", "Erreur", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error)
         return
     }
 
-    # CrÃ©er un script VBScript temporaire
+    # Créer un script VBScript temporaire
     $VBScriptPath = Join-Path $env:TEMP "PowerPoint_Goto_$([System.Guid]::NewGuid()).vbs"
     
     $VBScript = @"
@@ -1637,26 +1785,26 @@ Dim objPPT, objPresentation, slideNum
 Set objPPT = CreateObject("PowerPoint.Application")
 objPPT.Visible = True
 
-' Ouvrir la prÃ©sentation
+' Ouvrir la présentation
 Set objPresentation = objPPT.Presentations.Open("$FilePath", , , msoTrue)
 
 ' Attendre le chargement complet
 WScript.Sleep(2000)
 
-' Aller Ã  la slide
+' Aller à la slide
 slideNum = CInt($SlideNumber)
 
-' DEBUG: Afficher la valeur pour vÃ©rifier
+' DEBUG: Afficher la valeur pour vérifier
 ' MsgBox "Slide Number: " & slideNum & " Total Slides: " & objPresentation.Slides.Count
 
 If slideNum <= objPresentation.Slides.Count And slideNum > 0 Then
     On Error Resume Next
     
-    ' Configurer le diaporama pour dÃ©marrer Ã  cette slide
+    ' Configurer le diaporama pour démarrer à cette slide
     With objPresentation.SlideShowSettings
         .StartingSlide = CInt(slideNum)
         .EndingSlide = CInt(slideNum)
-        .ShowType = 3  ' Normal view (pas plein Ã©cran)
+        .ShowType = 3  ' Normal view (pas plein écran)
         .Run  ' Lancer le diaporama
     End With
     
@@ -1670,11 +1818,11 @@ Set objPresentation = Nothing
 Set objPPT = Nothing
 "@
 
-    # Ã‰crire le VBScript
+    # Écrire le VBScript
     Set-Content -Path $VBScriptPath -Value $VBScript -Encoding ASCII
     
     try {
-        # ExÃ©cuter le VBScript en mode non-interactif
+        # Exécuter le VBScript en mode non-interactif
         & cmd /c "cscript.exe //nologo `"$VBScriptPath`""
     }
     catch {

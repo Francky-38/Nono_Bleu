@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Drainer — interface de ramassage multi-sources (commandes + RefServeur).

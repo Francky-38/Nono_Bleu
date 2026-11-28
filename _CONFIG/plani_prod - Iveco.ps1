@@ -1,4 +1,4 @@
-# Configuration Plani_prod — profil Iveco
+﻿# Configuration Plani_prod — profil Iveco
 # Emplacement : Nono_bleu\_CONFIG (copier vers plani_prod.ps1 pour activer)
 # OutputPath : dossier, ou chemin complet du fichier .html.
 # Le chemin peut etre en dehors de Nono_bleu.

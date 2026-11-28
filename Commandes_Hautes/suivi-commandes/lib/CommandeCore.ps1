@@ -67,7 +67,7 @@ function Get-CommandeBuiltInDefaults {
         SearchQuery       = ''
         SimilarityCommande = ''
         SimilaritySameModele = $true
-        SimilaritySmallerVan = $true
+        SimilaritySmallerVan = $false
         SimilarityTraiteMethodes = $true
         Flf               = ''
         Ft                = ''
@@ -1137,18 +1137,39 @@ function ConvertTo-CommandePilotageKey {
     return (ConvertTo-CommandeNumeroWithSa $text)
 }
 
+function ConvertTo-CommandePilotageDate {
+    param([AllowNull()][string]$Value)
+
+    $text = ([string]$Value).Trim()
+    if ([string]::IsNullOrWhiteSpace($text)) { return '' }
+    $parsed = [datetime]::MinValue
+    $culture = [cultureinfo]::GetCultureInfo('fr-FR')
+    if ([datetime]::TryParse($text, $culture, [System.Globalization.DateTimeStyles]::AllowWhiteSpaces, [ref]$parsed)) {
+        return $parsed.ToString('dd/MM/yyyy')
+    }
+    $serial = 0.0
+    if ([double]::TryParse($text, [System.Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$serial)) {
+        if ($serial -ge 20000 -and $serial -lt 80000) {
+            try { return ([datetime]::FromOADate($serial)).ToString('dd/MM/yyyy') } catch { }
+        }
+    }
+    return $text
+}
+
 function Add-CommandePilotageRow {
     param(
         $Map,
         [AllowNull()][string]$Numero,
         [AllowNull()][string]$Suiveur,
         [AllowNull()][string]$RaBe,
-        [AllowNull()][string]$Assistant
+        [AllowNull()][string]$Assistant,
+        [AllowNull()][string]$EntreeEl
     )
 
     if ($null -eq $Map) { return 0 }
     $added = 0
     $seen = @{}
+    $dateText = ConvertTo-CommandePilotageDate $EntreeEl
     foreach ($match in [regex]::Matches([string]$Numero, '(?i)(?<!\d)\d{6,}(?:SA)?(?!\d)')) {
         $key = ConvertTo-CommandePilotageKey $match.Value
         if ([string]::IsNullOrWhiteSpace($key) -or $key -notmatch '\d' -or $seen.ContainsKey($key)) { continue }
@@ -1158,6 +1179,7 @@ function Add-CommandePilotageRow {
             Suiveur   = ([string]$Suiveur).Trim()
             RaBe      = ([string]$RaBe).Trim()
             Assistant = ([string]$Assistant).Trim()
+            EntreeEl  = $dateText
         }
         $added++
     }
@@ -1303,8 +1325,75 @@ function Get-CommandePilotageMapFromExcel {
             return @($all.ToArray())
         }
 
+        function Open-ServerWorkbookReadOnly {
+            param($Application, [string]$FilePath)
+            $countBefore = 0
+            try { $countBefore = [int]$Application.Workbooks.Count } catch { $countBefore = 0 }
+            $workbooks = $Application.Workbooks
+            $missing = [Type]::Missing
+            $opened = $null
+            $openError = 'Ouverture impossible.'
+            foreach ($argList in @(
+                [object[]]@($FilePath, [int]0, $true, $missing, $missing, $missing, $true),
+                [object[]]@($FilePath, [int]0, $true)
+            )) {
+                try {
+                    $opened = $workbooks.GetType().InvokeMember(
+                        'Open',
+                        [Reflection.BindingFlags]::InvokeMethod,
+                        $null,
+                        $workbooks,
+                        $argList)
+                    break
+                }
+                catch {
+                    $openError = $_.Exception.Message
+                    $opened = $null
+                }
+            }
+            if ($null -eq $opened) {
+                throw $openError
+            }
+            $created = $true
+            try { $created = ([int]$Application.Workbooks.Count) -gt $countBefore } catch { $created = $true }
+            if ($created) {
+                $isReadOnly = $false
+                try { $isReadOnly = [bool]$opened.ReadOnly } catch { $isReadOnly = $false }
+                if (-not $isReadOnly) {
+                    try { $opened.ChangeFileAccess(3) | Out-Null } catch { }
+                    try { $isReadOnly = [bool]$opened.ReadOnly } catch { $isReadOnly = $false }
+                }
+                if (-not $isReadOnly) {
+                    try {
+                        $opened.GetType().InvokeMember('Close', [Reflection.BindingFlags]::InvokeMethod, $null, $opened, ([object[]]@($false))) | Out-Null
+                    }
+                    catch {
+                        try { $opened.Close($false) | Out-Null } catch { }
+                    }
+                    try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($opened) } catch { }
+                    throw 'Ouverture en lecture seule refusee.'
+                }
+            }
+            return [pscustomobject]@{ Workbook = $opened; Created = $created }
+        }
+        function Close-ServerWorkbook {
+            param($Workbook, [bool]$Created)
+            if ($null -eq $Workbook) { return }
+            if ($Created) {
+                try {
+                    $Workbook.GetType().InvokeMember('Close', [Reflection.BindingFlags]::InvokeMethod, $null, $Workbook, ([object[]]@($false))) | Out-Null
+                }
+                catch {
+                    try { $Workbook.Close($false) | Out-Null } catch { }
+                }
+            }
+            try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($Workbook) } catch { }
+        }
+
         $excel = $null
         $workbook = $null
+        $sheet = $null
+        $workbookCreated = $false
         $started = $false
         $previousAlerts = $true
         try {
@@ -1320,28 +1409,22 @@ function Get-CommandePilotageMapFromExcel {
             $excel.DisplayAlerts = $false
             try { $excel.AskToUpdateLinks = $false } catch { }
             try { $excel.AutomationSecurity = 3 } catch { }
-            $opened = $null
+            $openedInfo = $null
             $lastError = 'Ouverture impossible.'
             foreach ($candidate in @(Get-PilotageOpenCandidates $Url)) {
                 try {
-                    $updateLinks = 0
-                    $readOnly = $true
-                    try {
-                        $opened = $excel.Workbooks.Open($candidate, $updateLinks, $readOnly)
-                    }
-                    catch {
-                        $opened = $excel.Workbooks.Open($candidate)
-                    }
+                    $openedInfo = Open-ServerWorkbookReadOnly -Application $excel -FilePath $candidate
                     break
                 }
                 catch {
                     $lastError = $_.Exception.Message
                 }
             }
-            if ($null -eq $opened) {
+            if ($null -eq $openedInfo) {
                 throw $lastError
             }
-            $workbook = $opened
+            $workbook = $openedInfo.Workbook
+            $workbookCreated = [bool]$openedInfo.Created
             $sheet = $null
             foreach ($candidate in @($workbook.Worksheets)) {
                 if ([string]$candidate.Name -eq 'Sheet1') {
@@ -1382,7 +1465,8 @@ function Get-CommandePilotageMapFromExcel {
                     $suiveur = Read-PilotageCellText -Worksheet $sheet -Row $rowNumber -Column 16
                     $rabe = Read-PilotageCellText -Worksheet $sheet -Row $rowNumber -Column 1
                     $assistant = Read-PilotageCellText -Worksheet $sheet -Row $rowNumber -Column 2
-                    if ([string]::IsNullOrWhiteSpace($numero) -and [string]::IsNullOrWhiteSpace($suiveur) -and [string]::IsNullOrWhiteSpace($rabe) -and [string]::IsNullOrWhiteSpace($assistant)) {
+                    $entreeEl = Read-PilotageCellText -Worksheet $sheet -Row $rowNumber -Column 12
+                    if ([string]::IsNullOrWhiteSpace($numero) -and [string]::IsNullOrWhiteSpace($suiveur) -and [string]::IsNullOrWhiteSpace($rabe) -and [string]::IsNullOrWhiteSpace($assistant) -and [string]::IsNullOrWhiteSpace($entreeEl)) {
                         $blank++
                         continue
                     }
@@ -1392,19 +1476,20 @@ function Get-CommandePilotageMapFromExcel {
                         Suiveur = [string]$suiveur
                         RaBe = [string]$rabe
                         Assistant = [string]$assistant
+                        EntreeEl = [string]$entreeEl
                     })
                 }
                 return ($rows.ToArray() | ConvertTo-Json -Compress -Depth 3)
             }
         }
         finally {
-            if ($null -ne $workbook) {
-                try { $workbook.Close() | Out-Null } catch { }
-                if ($started) {
-                    try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($workbook) } catch { }
-                }
-                $workbook = $null
+            if ($null -ne $sheet) {
+                try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($sheet) } catch { }
+                $sheet = $null
             }
+            Close-ServerWorkbook -Workbook $workbook -Created $workbookCreated
+            $workbook = $null
+            $workbookCreated = $false
             if ($null -ne $excel) {
                 try { $excel.DisplayAlerts = $previousAlerts } catch { }
                 if ($started) {
@@ -1427,6 +1512,8 @@ function Get-CommandePilotageMapFromExcel {
         $handle = $powershell.BeginInvoke()
         if (-not $handle.AsyncWaitHandle.WaitOne(180000)) {
             try { $powershell.Stop() } catch { }
+            try { [void]$handle.AsyncWaitHandle.WaitOne(8000) } catch { }
+            try { $null = $powershell.EndInvoke($handle) } catch { }
             $warning = 'Délai dépassé (180 s) pendant l''ouverture de SAISIE_Pilotages.'
             if ($null -ne $Warnings) { [void]$Warnings.Add($warning) }
             Write-CommandeRamasseLog -Text "AVERTISSEMENT : $warning" -ForegroundColor DarkYellow -Messages $Messages
@@ -1461,7 +1548,7 @@ function Get-CommandePilotageMapFromExcel {
             foreach ($row in $rows) {
                 if ($null -eq $row) { continue }
                 $rawCount++
-                [void](Add-CommandePilotageRow -Map $map -Numero ([string]$row.Numero) -Suiveur ([string]$row.Suiveur) -RaBe ([string]$row.RaBe) -Assistant ([string]$row.Assistant))
+                [void](Add-CommandePilotageRow -Map $map -Numero ([string]$row.Numero) -Suiveur ([string]$row.Suiveur) -RaBe ([string]$row.RaBe) -Assistant ([string]$row.Assistant) -EntreeEl ([string]$row.EntreeEl))
             }
         }
     }
@@ -1504,8 +1591,9 @@ function Update-CommandePilotageFields {
     $suiveurCount = 0
     $raCount = 0
     $assistantCount = 0
+    $entreeCount = 0
     if ($null -eq $Map -or -not ($Map -is [System.Collections.IDictionary])) {
-        Write-CommandeRamasseLog -Text 'AVERTISSEMENT : resultat pilotage inutilisable, suiveur, RA BE et Assistant BE laisses vides.' -ForegroundColor DarkYellow -Messages $Messages
+        Write-CommandeRamasseLog -Text 'AVERTISSEMENT : resultat pilotage inutilisable, suiveur, RA BE, Assistant BE et Entree EL laisses vides.' -ForegroundColor DarkYellow -Messages $Messages
         return
     }
     Clear-CommandePendingUiError
@@ -1526,9 +1614,11 @@ function Update-CommandePilotageFields {
             $commande.SuiveurMarche = [string]$hit.Suiveur
             $commande.RaBe = [string]$hit.RaBe
             $commande.AssistantBe = [string]$hit.Assistant
+            $commande.EntreeEl = [string]$hit.EntreeEl
             if (-not [string]::IsNullOrWhiteSpace([string]$commande.SuiveurMarche)) { $suiveurCount++ }
             if (-not [string]::IsNullOrWhiteSpace([string]$commande.RaBe)) { $raCount++ }
             if (-not [string]::IsNullOrWhiteSpace([string]$commande.AssistantBe)) { $assistantCount++ }
+            if (-not [string]::IsNullOrWhiteSpace([string]$commande.EntreeEl)) { $entreeCount++ }
         }
         catch {
             if (-not $warned) {
@@ -1541,6 +1631,7 @@ function Update-CommandePilotageFields {
     Write-CommandeRamasseLog -Text ("Suiveurs de marché : {0} commande(s) renseignée(s)" -f $suiveurCount) -ForegroundColor DarkCyan -Messages $Messages
     Write-CommandeRamasseLog -Text ("RA BE : {0} commande(s) renseignée(s)" -f $raCount) -ForegroundColor DarkCyan -Messages $Messages
     Write-CommandeRamasseLog -Text ("Assistant BE : {0} commande(s) renseignée(s)" -f $assistantCount) -ForegroundColor DarkCyan -Messages $Messages
+    Write-CommandeRamasseLog -Text ("Entrée EL : {0} commande(s) renseignée(s)" -f $entreeCount) -ForegroundColor DarkCyan -Messages $Messages
 }
 
 function Get-CommandeSuiveurMap {
@@ -1630,9 +1721,10 @@ function Get-CommandeSuiveurMap {
             $suiveur = ''
             $rabe = ''
             $assistant = ''
+            $entreeEl = ''
             foreach ($cell in $rowNode.SelectNodes('m:c', $sheetNs)) {
                 $column = Get-CommandeExcelColumnNumber -CellRef ([string]$cell.GetAttribute('r'))
-                if ($column -ne 1 -and $column -ne 2 -and $column -ne 10 -and $column -ne 16) {
+                if ($column -ne 1 -and $column -ne 2 -and $column -ne 10 -and $column -ne 12 -and $column -ne 16) {
                     continue
                 }
                 $type = [string]$cell.GetAttribute('t')
@@ -1669,11 +1761,14 @@ function Get-CommandeSuiveurMap {
                 elseif ($column -eq 10) {
                     $numero = $text
                 }
-                else {
+                elseif ($column -eq 12) {
+                    $entreeEl = $text
+                }
+                elseif ($column -eq 16) {
                     $suiveur = $text
                 }
             }
-            [void](Add-CommandePilotageRow -Map $map -Numero $numero -Suiveur $suiveur -RaBe $rabe -Assistant $assistant)
+            [void](Add-CommandePilotageRow -Map $map -Numero $numero -Suiveur $suiveur -RaBe $rabe -Assistant $assistant -EntreeEl $entreeEl)
         }
         }
         catch {
@@ -1758,7 +1853,7 @@ function Import-CommandeExportClientMap {
             continue
         }
         $van = $parts[0].Trim().Trim('"')
-        $client = $parts[2].Trim().Trim('"')
+        $client = $parts[3].Trim().Trim('"')
         $vp = $parts[5].Trim().Trim('"')
         $numero = ConvertTo-CommandeNumeroWithSa -Value ($parts[7].Trim().Trim('"'))
         if (-not $headerSkipped) {
@@ -1884,6 +1979,7 @@ function Add-CommandeMethodeComplements {
             SuiveurMarche  = ''
             RaBe           = ''
             AssistantBe    = ''
+            EntreeEl       = ''
             Traité         = 'NON'
             Client         = [string]$source.Client
             PartNbr        = [string]$source.PartNbr
@@ -2012,6 +2108,7 @@ function Build-CommandeDatabase {
                 SuiveurMarche  = ''
                 RaBe           = ''
                 AssistantBe    = ''
+                EntreeEl       = ''
                 Traité         = 'NON'
                 Client         = $definition.Client
                 PartNbr        = $fiche.PartNbr
@@ -3535,6 +3632,7 @@ function Format-CommandeDetailText {
     [void]$lines.Add("RA BE : $(Get-CommandeTextProperty -Commande $Commande -Name 'RaBe')")
     [void]$lines.Add("Assistant BE : $(Get-CommandeTextProperty -Commande $Commande -Name 'AssistantBe')")
     [void]$lines.Add("Suiveur de marché : $(Get-CommandeTextProperty -Commande $Commande -Name 'SuiveurMarche')")
+    [void]$lines.Add("Entrée EL : $(Get-CommandeTextProperty -Commande $Commande -Name 'EntreeEl')")
     foreach ($pathLine in @(Format-CommandePathLinkLines -Commande $Commande -ShowPath)) {
         [void]$lines.Add($pathLine)
     }

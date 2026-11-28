@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Compare les references type H du fichier Excel avec les references H des marches de la base
 

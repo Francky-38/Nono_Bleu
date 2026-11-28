@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Compile un PPTX à partir d'un modèle et de 4 fichiers sources.
