@@ -4,7 +4,7 @@
 # Le chemin peut etre en dehors de Nono_bleu.
 # TractionDir : dossier des classeurs dont le nom finit par EG0, EL0 ou NG0.
 # Chaque classeur alimente _DATA\Traction EG0.csv, Traction EL0.csv ou Traction NG0.csv.
-# LiaisonPath : classeur des points Q & A. Colonne B = commande, I = probleme, K = demandeur, R = solution.
+# LiaisonPath : classeur des points Q & A. Colonne A = date de la demande, B = commande, I = probleme, K = demandeur, N = responsable, O = date de resolution, R = solution.
 
 $Config = @{
     OutputPath = 'C:\Users\franc\Projects\Nono_bleu\_DATA\EXPORTS\Plani_prod.html'

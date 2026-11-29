@@ -272,3 +272,12 @@ V270 - Compare export : reference apres FLF jusqu'au premier espace
 V271 - Test : EvolPlans, ancien marche et colonnes de plans
 V272 - Compare export : coche Evol_Plan et modele xlsm
 V273 - Compare export : sortie xlsm si Evol_Plan est coche
+V274 - Plani : entree EL dans l'onglet Pilot, info en pleine largeur
+V275 - Plani : onglet Pilot trie de la date la plus ancienne a la plus recente
+V276 - Plani : dates de demande et de resolution dans les problemes
+V277 - Plani : responsable avant la date de resolution
+V278 - Plani : colonne J+ dans l'onglet Pilot
+V279 - Plani : titre de colonne J - dans l'onglet Pilot
+V280 - Suivi commandes : client dans le resume de recherche
+V281 - Plani : resume Suivi commandes sous la premiere ligne d'info
+V282 - Plani : numeros VAN du resume separes par des virgules

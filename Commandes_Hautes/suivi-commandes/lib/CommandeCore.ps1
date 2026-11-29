@@ -3401,6 +3401,7 @@ function Format-CommandeSearchSummary {
     $lines = New-Object System.Collections.Generic.List[string]
     [void]$lines.Add("Numéro de commande : $($Commande.NumeroCommande)")
     [void]$lines.Add("Affaire : $($Commande.AffaireDossier)")
+    [void]$lines.Add("Client : $(Get-CommandeTextProperty -Commande $Commande -Name 'Client')")
     [void]$lines.Add("VP : $($Commande.PartNbr)")
     $modele = Get-CommandeTextProperty -Commande $Commande -Name 'Modele'
     [void]$lines.Add("Modèle : $modele")
