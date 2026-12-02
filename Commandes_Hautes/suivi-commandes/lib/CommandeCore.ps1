@@ -1544,7 +1544,16 @@ function Get-CommandePilotageMapFromExcel {
             if ([string]::IsNullOrWhiteSpace($json) -or $json -eq 'null') {
                 $json = '[]'
             }
-            $rows = @(ConvertFrom-Json $json)
+            # Windows PowerShell 5.1 rend un tableau JSON comme un seul objet : on le deplie.
+            $rows = New-Object System.Collections.Generic.List[object]
+            foreach ($parsedItem in @(ConvertFrom-Json -InputObject $json)) {
+                if ($parsedItem -is [System.Array]) {
+                    foreach ($innerItem in $parsedItem) { [void]$rows.Add($innerItem) }
+                }
+                else {
+                    [void]$rows.Add($parsedItem)
+                }
+            }
             foreach ($row in $rows) {
                 if ($null -eq $row) { continue }
                 $rawCount++

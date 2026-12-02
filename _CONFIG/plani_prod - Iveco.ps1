@@ -10,7 +10,8 @@
 $Config = @{
     OutputPath = 'X:\PUBLIC\PUBLIC\FGI\Plani_prod.html'
     TractionDir = 'X:\PUBLIC\FAB\MEC_ANNY'
-    LiaisonPath = 'https://ivecogroup.sharepoint.com/sites/TableaudeliaisonEPMBEHS2/Shared Documents/EPM_BE/Tableau de liaison EPM & BE HS.xlsm'
+    PlaniProdDir = 'X:\PUBLIC\PUBLIC\FGI\Plani_prod'
+	LiaisonPath = 'https://ivecogroup.sharepoint.com/sites/TableaudeliaisonEPMBEHS2/Shared Documents/EPM_BE/Tableau de liaison EPM & BE HS.xlsm'
 }
 
 $Config

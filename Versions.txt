@@ -281,3 +281,32 @@ V279 - Plani : titre de colonne J - dans l'onglet Pilot
 V280 - Suivi commandes : client dans le resume de recherche
 V281 - Plani : resume Suivi commandes sous la premiere ligne d'info
 V282 - Plani : numeros VAN du resume separes par des virgules
+V283 - Plani : lecture du tableau de liaison sur le serveur
+V284 - Plani : copie du tableau de liaison comme le pilotage de Drainer
+V285 - Test : onglet Maq-GX, remplacement de la zone Tire_pr
+V286 - Test : bouton Lancer le traitement, zone Titre_pr
+V287 - Test : zone Page ajoutee au masque si absente
+V288 - Test : zones Titre et Redacteur remplacees sur le masque
+V289 - Test : Titre et Redacteur du masque remplaces meme s'ils existent
+V290 - Test : Titre et Redacteur du masque compares a 5 mm
+V291 - Test : tolerances Titre 10 mm en X et 3 mm en Y, Redacteur 2 mm
+V292 - Test : largeur de Titre toleree a 15 mm
+V293 - Test : largeur de Titre toleree a 20 mm
+V294 - Maj_maquette : maquette GX-FT si le deuxieme mot commence par FT
+V295 - Maj_maquette : dossier racine par defaut sur l'exemple 202600466SA
+V296 - Maj_maquette : texte des cas Urbanway et GX
+V297 - Plani : lecture Excel du tableau de liaison comme l'appli de test, et depliage du JSON PowerShell 5.1
+V298 - Compare export : formule LIEN_HYPERTEXTE reelle dans la colonne U du modele xlsm (Evol_Plan)
+V299 - Plani : pas de rouge si une date de resolution est renseignee
+V300 - Plani : colonne Pilot renommee J+/-, dates EL depuis J-10 avec J + n pour le passe
+V301 - Plani : Pilot calee sur la premiere ligne a la date du jour, en gras
+V302 - Plani : titre Planif Prod et infobulle Realise par Franck Ginhoux
+V303 - Plani : logo de page integre depuis Plani_prod\logo.png
+V304 - Plani : fichier logo.png (icone Plani) ajoute pour l'integration dans le HTML
+V305 - Plani : logo en icone de l'onglet du navigateur
+V306 - Plani : mention Genere le devant la date sous le titre
+V307 - Plani : au clic sur Maj_Plani, copie des 5 fichiers vers le projet Plani_prod (PlaniProdDir)
+V308 - Plani : pas de copie vers Plani_prod quand Maj_Plani tourne dans Plani_prod
+V309 - Plani : Maj_Plani.ps1 sans interface (console) et nouvelle interface Maj_Plani_IHM.ps1
+V310 - Plani : copie vers Plani_prod deplacee dans Maj_Plani_IHM.ps1, avec Maj_Plani.ps1 en plus
+V311 - Plani : creation des dossiers manquants dans Plani_prod avant la copie

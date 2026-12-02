@@ -277,7 +277,7 @@ function Get-NonoToolEntries {
             Enabled     = $true
             LaunchKind  = 'Sta'
             ColorLatch  = $true
-            ScriptPath  = (Join-Path $script:NonoRoot 'Plani_prod\Maj_Plani.ps1')
+            ScriptPath  = (Join-Path $script:NonoRoot 'Plani_prod\Maj_Plani_IHM.ps1')
             Arguments   = @()
         }
     )

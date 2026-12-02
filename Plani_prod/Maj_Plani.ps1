@@ -1,11 +1,16 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    Genere Plani_prod.html a partir des donnees Nono_bleu\_DATA.
+    Genere Plani_prod.html a partir des donnees _DATA et de la configuration _CONFIG\plani_prod.ps1.
+    Script brut, sans interface : le journal s'affiche dans la console.
+    Racine = dossier parent du dossier du script (Nono_bleu ou Plani_prod).
+    L'interface est dans Maj_Plani_IHM.ps1, qui charge ce script avec -NoRun.
+.PARAMETER NoRun
+    Charge les fonctions sans lancer le traitement (utilise par Maj_Plani_IHM.ps1).
 #>
 
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
+param([switch]$NoRun)
+
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 if (-not ('Nono.PlaniCommandeIndex' -as [type])) {
@@ -1810,7 +1815,18 @@ function Write-PlaniLog {
     )
 
     $box = $script:PlaniLogBox
-    if ($null -eq $box -or $box.IsDisposed) {
+    if ($null -eq $box) {
+        $consoleColor = [System.ConsoleColor]::Gray
+        switch ($ColorName) {
+            'Red' { $consoleColor = [System.ConsoleColor]::Red }
+            'Green' { $consoleColor = [System.ConsoleColor]::Green }
+            'Gold' { $consoleColor = [System.ConsoleColor]::Yellow }
+            'Blue' { $consoleColor = [System.ConsoleColor]::Cyan }
+        }
+        Write-Host $Text -ForegroundColor $consoleColor
+        return
+    }
+    if ($box.IsDisposed) {
         return
     }
 
@@ -1835,6 +1851,7 @@ function Write-PlaniLog {
 }
 
 function Clear-PlaniPendingUiError {
+    if ($null -eq $script:PlaniLogBox) { return }
     for ($n = 0; $n -lt 6; $n++) {
         try { [System.Windows.Forms.Application]::DoEvents() } catch { }
     }
@@ -2258,7 +2275,7 @@ function Get-PlaniPilotRows {
         if ([string]::IsNullOrWhiteSpace($text)) { continue }
         $date = [datetime]::MinValue
         $parsed = [datetime]::TryParseExact($text, 'dd/MM/yyyy', $culture, [System.Globalization.DateTimeStyles]::None, [ref]$date)
-        if (-not $parsed -or $date.Date -le $Day.Date) { continue }
+        if (-not $parsed -or $date.Date -le $Day.Date.AddDays(-10)) { continue }
         $van = ([string]$hit.Van).Trim()
         $marche = ''
         if (-not [string]::IsNullOrWhiteSpace($van) -and $null -ne $MarcheParVan -and $MarcheParVan.ContainsKey($van)) {
@@ -2303,7 +2320,9 @@ function New-PlaniPilotPanel {
             if ($row.Date -is [datetime]) {
                 $dateText = $row.Date.ToString('dd/MM/yyyy')
                 $ecart = [int]($row.Date.Date - $Day.Date).TotalDays
-                $jourPlus = 'J - ' + $ecart
+                if ($ecart -gt 0) { $jourPlus = 'J - ' + $ecart }
+                elseif ($ecart -lt 0) { $jourPlus = 'J + ' + (-$ecart) }
+                else { $jourPlus = 'J' }
             }
             [void]$body.Append('<tr' + $rowClass + ' data-suiveur="' + (ConvertTo-PlaniHtmlText $row.Suiveur) + '" data-rabe="' + (ConvertTo-PlaniHtmlText $row.RaBe) + '" data-assistant="' + (ConvertTo-PlaniHtmlText $row.Assistant) + '">')
             [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $row.Van) + '</td>')
@@ -2316,13 +2335,28 @@ function New-PlaniPilotPanel {
         }
     }
     if ($count -eq 0) {
-        return '<p class="wip">Aucune commande avec une entrée EL après le jour.</p>'
+        return '<p class="wip">Aucune commande avec une entrée EL après J - 10.</p>'
     }
     $head = ''
-    foreach ($label in @('1er VAN', 'Marché', 'Commande', 'Modèle', 'Entrée EL', 'J -')) {
+    foreach ($label in @('1er VAN', 'Marché', 'Commande', 'Modèle', 'Entrée EL', 'J±')) {
         $head += '<th>' + (ConvertTo-PlaniHtmlText $label) + '</th>'
     }
     return '<div class="wrap pilot"><div class="grille"><table><thead><tr>' + $head + '</tr></thead><tbody>' + $body.ToString() + '</tbody></table></div><section class="rapport" id="rapport-PILOT"><p class="vide">Cliquez sur une cellule pour afficher la commande.</p></section></div>'
+}
+
+function Get-PlaniLogoDataUri {
+    param([string]$Directory)
+
+    foreach ($extension in @('png', 'jpg', 'jpeg', 'gif', 'svg', 'webp')) {
+        $candidate = Join-Path $Directory ('logo.' + $extension)
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        $mime = 'image/' + $extension
+        if ($extension -eq 'jpg') { $mime = 'image/jpeg' }
+        elseif ($extension -eq 'svg') { $mime = 'image/svg+xml' }
+        $bytes = [System.IO.File]::ReadAllBytes($candidate)
+        return ('data:' + $mime + ';base64,' + [Convert]::ToBase64String($bytes))
+    }
+    return ''
 }
 
 function New-PlaniProdHtml {
@@ -2335,9 +2369,16 @@ function New-PlaniProdHtml {
         $OpenCommandes,
         $LiaisonItems,
         $PilotRows,
-        $Resumes
+        $Resumes,
+        [string]$LogoDataUri = ''
     )
 
+    $logoHtml = ''
+    $faviconHtml = ''
+    if (-not [string]::IsNullOrWhiteSpace($LogoDataUri)) {
+        $faviconHtml = '<link rel="icon" href="' + $LogoDataUri + '">'
+        $logoHtml = '<img class="logo" alt="Logo" src="' + $LogoDataUri + '">' + "`n"
+    }
     $culture = [cultureinfo]::GetCultureInfo('fr-FR')
     $title = $Day.ToString('dddd d MMMM yyyy', $culture)
     if ($title.Length -gt 0) {
@@ -2394,11 +2435,15 @@ function New-PlaniProdHtml {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Traction Lignes — $title</title>
+<title>Planif Prod — $title</title>
+$faviconHtml
 <style>
 body { font-family: Segoe UI, sans-serif; margin: 16px; color: #1c2830; background: #f7f4ee; }
-h1 { margin: 0; font-size: 26px; }
-p.jour { margin: 2px 0 14px; font-size: 15px; color: #5c6b73; }
+.entete { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; }
+.entete .logo { height: 64px; width: auto; display: block; }
+h1 { margin: 0; font-size: 26px; cursor: default; }
+p.jour { margin: 2px 0 0; font-size: 15px; color: #5c6b73; }
+tr.jour td { font-weight: 700; }
 .tabs { display: flex; gap: 6px; margin: 0 0 12px; }
 .tab { font: inherit; font-size: 15px; border: 1px solid #1f4e5f; background: #fff; color: #1f4e5f; padding: 8px 18px; border-radius: 8px 8px 0 0; cursor: pointer; }
 .tab.on { background: #1f4e5f; color: #fff; }
@@ -2454,8 +2499,12 @@ td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
 </style>
 </head>
 <body>
-<h1>Traction Lignes</h1>
-<p class="jour" data-jour="$($Day.ToString('yyyy-MM-dd'))">$title</p>
+<div class="entete">
+$logoHtml<div>
+<h1 title="Réalisé par Franck Ginhoux">Planif Prod</h1>
+<p class="jour" data-jour="$($Day.ToString('yyyy-MM-dd'))">Généré le $($title.Substring(0, 1).ToLower() + $title.Substring(1))</p>
+</div>
+</div>
 <div class="tabs" role="tablist">
 $($tabs.ToString())
 </div>
@@ -2492,6 +2541,7 @@ $($panels.ToString())
       }
       if (panels[p].id === 'ligne-PILOT') {
         cadre.style.width = '';
+        calerGrille(grille, true);
       }
       else {
         cadre.style.width = table.offsetWidth + 'px';
@@ -2504,9 +2554,15 @@ $($panels.ToString())
     function deux(n) { return (n < 10 ? '0' : '') + n; }
     return deux(now.getDate()) + '/' + deux(now.getMonth() + 1) + '/' + now.getFullYear();
   }
-  function calerGrille(grille) {
+  function cleDate(texte) {
+    var bits = String(texte || '').split('/');
+    if (bits.length !== 3) return 0;
+    return parseInt(bits[2], 10) * 10000 + parseInt(bits[1], 10) * 100 + parseInt(bits[0], 10);
+  }
+  function calerGrille(grille, premiereDepuisJour) {
     if (!grille || grille.getAttribute('data-cale') === '1' || !grille.clientHeight) return;
     var cible = dateDuJour();
+    var cleCible = cleDate(cible);
     var rows = grille.querySelectorAll('tbody > tr');
     var head = grille.querySelector('thead');
     var headH = head ? head.offsetHeight : 0;
@@ -2514,7 +2570,11 @@ $($panels.ToString())
     for (var r = 0; r < rows.length; r++) {
       var cell = rows[r].children[4];
       var texteDate = cell ? (cell.textContent || '').replace(/^\s+|\s+$/g, '') : '';
-      if (texteDate !== cible) continue;
+      if (premiereDepuisJour) {
+        if (cleDate(texteDate) < cleCible) continue;
+        rows[r].className = (rows[r].className ? rows[r].className + ' ' : '') + 'jour';
+      }
+      else if (texteDate !== cible) continue;
       var delta = rows[r].getBoundingClientRect().top - grille.getBoundingClientRect().top - headH;
       grille.scrollTop += delta;
       trouve = true;
@@ -2675,7 +2735,8 @@ $($panels.ToString())
     for (var r = 0; r < lignes.length; r++) {
       var tr = document.createElement('tr');
       var solution = lignes[r].solution || '';
-      if (!solution.replace(/^\s+|\s+$/g, '')) tr.className = 'sans-solution';
+      var dateResolution = lignes[r].dateResolution || '';
+      if (!solution.replace(/^\s+|\s+$/g, '') && !dateResolution.replace(/^\s+|\s+$/g, '')) tr.className = 'sans-solution';
       var dateDemandeCell = document.createElement('td');
       dateDemandeCell.className = 'date';
       dateDemandeCell.textContent = lignes[r].dateDemande || '';
@@ -3003,7 +3064,7 @@ function Add-PlaniLiaisonPoint {
             DateResolution = $dateResolutionText
             Solution       = $solutionText
         })
-        if (-not [string]::IsNullOrWhiteSpace($problemText) -and [string]::IsNullOrWhiteSpace($solutionText)) {
+        if (-not [string]::IsNullOrWhiteSpace($problemText) -and [string]::IsNullOrWhiteSpace($solutionText) -and [string]::IsNullOrWhiteSpace($dateResolutionText)) {
             $Map[$key] = $true
         }
         $added++
@@ -3274,24 +3335,6 @@ function Get-PlaniOpenCommandes {
             param([string]$Message)
             return $Message -match '80010001|80020005|RPC_E_CALL_REJECTED|rejet|types des arguments'
         }
-        function Test-LiaisonOpenXmlCopy {
-            param([string]$PackagePath)
-            try { Add-Type -AssemblyName System.IO.Compression.FileSystem } catch { }
-            if ([string]::IsNullOrWhiteSpace($PackagePath) -or -not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) {
-                return $false
-            }
-            $zip = $null
-            try {
-                $zip = [System.IO.Compression.ZipFile]::OpenRead($PackagePath)
-                return ($null -ne $zip.GetEntry('[Content_Types].xml'))
-            }
-            catch {
-                return $false
-            }
-            finally {
-                if ($null -ne $zip) { $zip.Dispose() }
-            }
-        }
         function Open-ServerWorkbookReadOnly {
             param($Application, [string]$FilePath)
             $countBefore = 0
@@ -3425,104 +3468,47 @@ function Get-PlaniOpenCommandes {
             if ($started) {
                 try { [void]$sheet.Activate() } catch { }
             }
-            $ext = '.xlsm'
-            if ($Url -match '(?i)\.xlsx(?:$|\?)') { $ext = '.xlsx' }
-            $tempCopy = Join-Path ([System.IO.Path]::GetTempPath()) ('plani_liaison_src_' + [guid]::NewGuid().ToString('n') + $ext)
-            $packageReady = $false
-            try {
-                $workbook.SaveCopyAs($tempCopy)
-                if ((Test-Path -LiteralPath $tempCopy) -and (Test-LiaisonOpenXmlCopy $tempCopy)) {
-                    $packageReady = $true
+            # Lecture des cellules comme l'application de test : derniere ligne de
+            # chaque colonne (End xlUp), puis les valeurs de la colonne. Aucune copie
+            # SaveCopyAs : celle de ce classeur n'est pas un zip OpenXML lisible.
+            $neededColumns = @(1, 2, 9, 11, 14, 15, 18)
+            $lastRow = 1
+            foreach ($columnIndex in $neededColumns) {
+                $columnLast = 1
+                try {
+                    $columnLast = [int]$sheet.Cells.Item($sheet.Rows.Count, [int]$columnIndex).End(-4162).Row
                 }
+                catch {
+                    $columnLast = 1
+                }
+                if ($columnLast -gt $lastRow) { $lastRow = $columnLast }
             }
-            catch {
-                $packageReady = $false
-            }
-            if ($packageReady) {
-                return ('FILE:' + $tempCopy)
-            }
-            if (Test-Path -LiteralPath $tempCopy) {
-                Remove-Item -LiteralPath $tempCopy -Force -ErrorAction SilentlyContinue
+            if ($lastRow -gt 100000) { $lastRow = 100000 }
+            $columnData = @{}
+            foreach ($columnIndex in $neededColumns) {
+                $columnData[[string]$columnIndex] = @(Get-LiaisonColumnText -Worksheet $sheet -Column ([int]$columnIndex) -StartRow 1 -EndRow $lastRow)
             }
             $rows = New-Object System.Collections.Generic.List[object]
-            $endRow = 1
-            try {
-                $used = $sheet.UsedRange
-                $endRow = [int]$used.Row + [int]$used.Rows.Count - 1
+            for ($index = 0; $index -lt $lastRow; $index++) {
+                $dateDemande = [string]$columnData['1'][$index]
+                $numero = [string]$columnData['2'][$index]
+                $probleme = [string]$columnData['9'][$index]
+                $demandeur = [string]$columnData['11'][$index]
+                $responsable = [string]$columnData['14'][$index]
+                $dateResolution = [string]$columnData['15'][$index]
+                $solution = [string]$columnData['18'][$index]
+                if ([string]::IsNullOrWhiteSpace($probleme) -and [string]::IsNullOrWhiteSpace($solution)) { continue }
+                [void]$rows.Add([pscustomobject]@{
+                    Numero = $numero
+                    Probleme = $probleme
+                    Solution = $solution
+                    Demandeur = $demandeur
+                    DateDemande = $dateDemande
+                    Responsable = $responsable
+                    DateResolution = $dateResolution
+                })
             }
-            catch {
-                $endRow = 1
-            }
-            if ($endRow -lt 1) { $endRow = 1 }
-            if ($endRow -gt 20000) { $endRow = 20000 }
-            $orders = @()
-            $problems = @()
-            $demandeurs = @()
-            $solutions = @()
-            $datesDemande = @()
-            $responsables = @()
-            $datesResolution = @()
-            $bulk = $true
-            try {
-                $datesDemande = @(Get-LiaisonColumnText -Worksheet $sheet -Column 1 -StartRow 1 -EndRow $endRow)
-                $orders = @(Get-LiaisonColumnText -Worksheet $sheet -Column 2 -StartRow 1 -EndRow $endRow)
-                $problems = @(Get-LiaisonColumnText -Worksheet $sheet -Column 9 -StartRow 1 -EndRow $endRow)
-                $demandeurs = @(Get-LiaisonColumnText -Worksheet $sheet -Column 11 -StartRow 1 -EndRow $endRow)
-                $responsables = @(Get-LiaisonColumnText -Worksheet $sheet -Column 14 -StartRow 1 -EndRow $endRow)
-                $datesResolution = @(Get-LiaisonColumnText -Worksheet $sheet -Column 15 -StartRow 1 -EndRow $endRow)
-                $solutions = @(Get-LiaisonColumnText -Worksheet $sheet -Column 18 -StartRow 1 -EndRow $endRow)
-            }
-            catch {
-                $bulk = $false
-            }
-            if ($bulk -and $datesDemande.Count -ge $endRow -and $orders.Count -ge $endRow -and $problems.Count -ge $endRow -and $demandeurs.Count -ge $endRow -and $responsables.Count -ge $endRow -and $datesResolution.Count -ge $endRow -and $solutions.Count -ge $endRow) {
-                for ($i = 0; $i -lt $endRow; $i++) {
-                    $numero = [string]$orders[$i]
-                    $probleme = [string]$problems[$i]
-                    $demandeur = [string]$demandeurs[$i]
-                    $solution = [string]$solutions[$i]
-                    $dateDemande = [string]$datesDemande[$i]
-                    $responsable = [string]$responsables[$i]
-                    $dateResolution = [string]$datesResolution[$i]
-                    if ([string]::IsNullOrWhiteSpace($probleme) -and [string]::IsNullOrWhiteSpace($solution)) { continue }
-                    [void]$rows.Add([pscustomobject]@{
-                        Numero = $numero
-                        Probleme = $probleme
-                        Solution = $solution
-                        Demandeur = $demandeur
-                        DateDemande = $dateDemande
-                        Responsable = $responsable
-                        DateResolution = $dateResolution
-                    })
-                }
-            }
-            else {
-                $blank = 0
-                for ($rowNumber = 1; $rowNumber -le 20000 -and $blank -lt 40; $rowNumber++) {
-                    $numero = Read-LiaisonCellText -Worksheet $sheet -Row $rowNumber -Column 2
-                    $probleme = Read-LiaisonCellText -Worksheet $sheet -Row $rowNumber -Column 9
-                    $demandeur = Read-LiaisonCellText -Worksheet $sheet -Row $rowNumber -Column 11
-                    $solution = Read-LiaisonCellText -Worksheet $sheet -Row $rowNumber -Column 18
-                    $dateDemande = Read-LiaisonCellText -Worksheet $sheet -Row $rowNumber -Column 1
-                    $responsable = Read-LiaisonCellText -Worksheet $sheet -Row $rowNumber -Column 14
-                    $dateResolution = Read-LiaisonCellText -Worksheet $sheet -Row $rowNumber -Column 15
-                    if ([string]::IsNullOrWhiteSpace($numero) -and [string]::IsNullOrWhiteSpace($probleme) -and [string]::IsNullOrWhiteSpace($solution) -and [string]::IsNullOrWhiteSpace($demandeur) -and [string]::IsNullOrWhiteSpace($dateDemande) -and [string]::IsNullOrWhiteSpace($responsable) -and [string]::IsNullOrWhiteSpace($dateResolution)) {
-                        $blank++
-                        continue
-                    }
-                    $blank = 0
-                    if ([string]::IsNullOrWhiteSpace($probleme) -and [string]::IsNullOrWhiteSpace($solution)) { continue }
-                    [void]$rows.Add([pscustomobject]@{
-                        Numero = [string]$numero
-                        Probleme = [string]$probleme
-                        Solution = [string]$solution
-                        Demandeur = [string]$demandeur
-                        DateDemande = [string]$dateDemande
-                        Responsable = [string]$responsable
-                        DateResolution = [string]$dateResolution
-                    })
-                }
-            }
+            Write-Information ('lecture Excel : derniere ligne ' + $lastRow + ', ' + $rows.Count + ' ligne(s) avec probleme ou solution.') -InformationAction Continue
             return ($rows.ToArray() | ConvertTo-Json -Compress -Depth 3)
         }
         catch {
@@ -3575,6 +3561,14 @@ function Get-PlaniOpenCommandes {
             return (New-PlaniLiaisonResult -Open $map -Items $items)
         }
         $output = @($powershell.EndInvoke($handle))
+        foreach ($warning in @($powershell.Streams.Warning)) {
+            if ($null -eq $warning) { continue }
+            Write-PlaniLog -Text ('Point Q & A : ' + [string]$warning.Message) -ColorName 'Gold'
+        }
+        foreach ($information in @($powershell.Streams.Information)) {
+            if ($null -eq $information) { continue }
+            Write-PlaniLog -Text ('Point Q & A : ' + [string]$information.MessageData) -ColorName 'Blue'
+        }
         $json = ''
         if ($output.Count -gt 0 -and $null -ne $output[0]) {
             $json = [string]$output[0]
@@ -3584,26 +3578,22 @@ function Get-PlaniOpenCommandes {
             if ([string]::IsNullOrWhiteSpace($detail)) { $detail = 'Lecture Excel interrompue.' }
             throw $detail
         }
-        if ($json.StartsWith('FILE:')) {
-            $copyPath = $json.Substring(5).Trim()
-            try {
-                Add-PlaniLiaisonRowsFromFile -Path $copyPath -Map $map -Items $items
+        if ([string]::IsNullOrWhiteSpace($json) -or $json -eq 'null') {
+            $json = '[]'
+        }
+        # Windows PowerShell 5.1 rend un tableau JSON comme un seul objet : on le deplie.
+        $cellRows = New-Object System.Collections.Generic.List[object]
+        foreach ($parsedItem in @(ConvertFrom-Json -InputObject $json)) {
+            if ($parsedItem -is [System.Array]) {
+                foreach ($innerItem in $parsedItem) { [void]$cellRows.Add($innerItem) }
             }
-            finally {
-                if (-not [string]::IsNullOrWhiteSpace($copyPath) -and (Test-Path -LiteralPath $copyPath)) {
-                    Remove-Item -LiteralPath $copyPath -Force -ErrorAction SilentlyContinue
-                }
+            else {
+                [void]$cellRows.Add($parsedItem)
             }
         }
-        else {
-            Write-PlaniLog -Text 'Point Q & A : lecture des cellules.' -ColorName 'Blue'
-            if ([string]::IsNullOrWhiteSpace($json) -or $json -eq 'null') {
-                $json = '[]'
-            }
-            foreach ($row in @(ConvertFrom-Json $json)) {
-                if ($null -eq $row) { continue }
-                [void](Add-PlaniLiaisonPoint -Order ([string]$row.Numero) -Problem ([string]$row.Probleme) -Solution ([string]$row.Solution) -Demandeur ([string]$row.Demandeur) -DateDemande ([string]$row.DateDemande) -Responsable ([string]$row.Responsable) -DateResolution ([string]$row.DateResolution) -Map $map -Items $items)
-            }
+        foreach ($row in $cellRows) {
+            if ($null -eq $row) { continue }
+            [void](Add-PlaniLiaisonPoint -Order ([string]$row.Numero) -Problem ([string]$row.Probleme) -Solution ([string]$row.Solution) -Demandeur ([string]$row.Demandeur) -DateDemande ([string]$row.DateDemande) -Responsable ([string]$row.Responsable) -DateResolution ([string]$row.DateResolution) -Map $map -Items $items)
         }
     }
     catch {
@@ -3702,7 +3692,7 @@ function Write-PlaniPointQaDetails {
                 $color = 'Black'
             }
             $flag = ''
-            if (-not [string]::IsNullOrWhiteSpace([string]$item.Probleme) -and [string]::IsNullOrWhiteSpace([string]$item.Solution)) {
+            if (-not [string]::IsNullOrWhiteSpace([string]$item.Probleme) -and [string]::IsNullOrWhiteSpace([string]$item.Solution) -and [string]::IsNullOrWhiteSpace([string]$item.DateResolution)) {
                 $flag = ' | ouvert, ligne rouge'
             }
                     Write-PlaniLog -Text ('  ' + $shown + ' | ' + $dateDemande + ' | ' + $demandeur + ' | ' + $problem + ' | ' + $responsable + ' | ' + $dateResolution + ' | ' + $solution + $flag + ' | ' + $place) -ColorName $color
@@ -3715,10 +3705,6 @@ function Invoke-PlaniMaj {
         return
     }
     $script:PlaniRunning = $true
-    $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
-    if ($null -ne $script:PlaniLogBox -and -not $script:PlaniLogBox.IsDisposed) {
-        $script:PlaniLogBox.Clear()
-    }
     try {
         $day = [datetime]::Today
         $culture = [cultureinfo]::GetCultureInfo('fr-FR')
@@ -3844,13 +3830,20 @@ function Invoke-PlaniMaj {
         $pilotRows = Get-PlaniPilotRows -SuiveurParCommande $suiveurParCommande -MarcheParVan $marcheParVan -OpenCommandes $openCommandes -Day $day
         $pilotCount = 0
         if ($null -ne $pilotRows) { $pilotCount = $pilotRows.Count }
-        Write-PlaniLog -Text ('Pilot : ' + $pilotCount + ' commande(s) avec une entrée EL après le jour') -ColorName 'Green'
+        Write-PlaniLog -Text ('Pilot : ' + $pilotCount + ' commande(s) avec une entrée EL après J - 10') -ColorName 'Green'
         $resumes = Get-PlaniResumeIndex -DataDir $dataDir
         $resumeCount = 0
         if ($null -ne $resumes) { $resumeCount = $resumes.Count }
         Write-PlaniLog -Text ('Résumés Suivi commandes : ' + $resumeCount) -ColorName 'Green'
+        $logoDataUri = Get-PlaniLogoDataUri -Directory $scriptDir
+        if ([string]::IsNullOrWhiteSpace($logoDataUri)) {
+            Write-PlaniLog -Text ('Logo absent : déposez logo.png dans ' + $scriptDir) -ColorName 'Gold'
+        }
+        else {
+            Write-PlaniLog -Text 'Logo intégré à la page.' -ColorName 'Green'
+        }
         Write-PlaniLog -Text 'Ecriture du HTML...'
-        $html = New-PlaniProdHtml -CommandeParVp $commandeParVp -SuiveurParCommande $suiveurParCommande -Modeles $modeles -Lignes $lignes -Day $day -OpenCommandes $openCommandes -LiaisonItems $liaison.Items -PilotRows $pilotRows -Resumes $resumes
+        $html = New-PlaniProdHtml -CommandeParVp $commandeParVp -SuiveurParCommande $suiveurParCommande -Modeles $modeles -Lignes $lignes -Day $day -OpenCommandes $openCommandes -LiaisonItems $liaison.Items -PilotRows $pilotRows -Resumes $resumes -LogoDataUri $logoDataUri
         $utf8 = New-Object System.Text.UTF8Encoding $true
         [System.IO.File]::WriteAllText($outputFile, $html, $utf8)
         Write-PlaniLog -Text ('Plani_prod.html ecrit : ' + $outputFile) -ColorName 'Green'
@@ -3865,63 +3858,9 @@ function Invoke-PlaniMaj {
     }
     finally {
         $script:PlaniRunning = $false
-        if (-not $form.IsDisposed) {
-            $form.Cursor = [System.Windows.Forms.Cursors]::Default
-        }
     }
 }
 
-$form = New-Object System.Windows.Forms.Form
-$form.Text = 'Maj_Plani'
-$form.StartPosition = 'CenterScreen'
-$form.FormBorderStyle = 'FixedDialog'
-$form.MaximizeBox = $false
-$form.ClientSize = New-Object System.Drawing.Size(760, 520)
-$form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
-$form.BackColor = [System.Drawing.Color]::White
-
-$iconPath = Join-Path $nonoRoot 'IHM_NONO\nono bleu.ico'
-if (Test-Path -LiteralPath $iconPath -PathType Leaf) {
-    $form.Icon = New-Object System.Drawing.Icon($iconPath)
-}
-
-$logLabel = New-Object System.Windows.Forms.Label
-$logLabel.Text = 'Journal :'
-$logLabel.AutoSize = $true
-$logLabel.Location = New-Object System.Drawing.Point(16, 16)
-[void]$form.Controls.Add($logLabel)
-
-$logBox = New-Object System.Windows.Forms.RichTextBox
-$logBox.ReadOnly = $true
-$logBox.Location = New-Object System.Drawing.Point(16, 38)
-$logBox.Size = New-Object System.Drawing.Size(728, 466)
-$logBox.Font = New-Object System.Drawing.Font('Consolas', 9)
-$logBox.BackColor = [System.Drawing.Color]::White
-$logBox.BorderStyle = 'FixedSingle'
-$script:PlaniLogBox = $logBox
-[void]$form.Controls.Add($logBox)
-
-if (-not ('Nono.PlaniWindow' -as [type])) {
-    Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-namespace Nono {
-    public static class PlaniWindow {
-        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
-        public static void Reveal(IntPtr handle) {
-            ShowWindow(handle, 9);
-            ShowWindow(handle, 5);
-            SetForegroundWindow(handle);
-        }
-    }
-}
-'@
-}
-
-$form.Add_Shown({
-    [Nono.PlaniWindow]::Reveal($form.Handle)
+if (-not $NoRun) {
     Invoke-PlaniMaj
-})
-[void]$form.ShowDialog()
-$form.Dispose()
+}
