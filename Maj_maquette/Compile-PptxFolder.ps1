@@ -7,6 +7,7 @@
     Le dossier racine doit contenir MAQUETTE.pptx.
     Chaque fichier .pptx trouvé dans les sous-dossiers est recompilé sur place :
     toutes ses pages sont importées dans la maquette, puis le fichier original est remplacé.
+    Si le deuxième mot du nom commence par FT, le modèle utilisé est MAQUETTE_GX-FT-.pptx.
 
 .EXAMPLE
     .\Compile-PptxFolder.ps1 -RootFolder "C:\Presentations\Projet"

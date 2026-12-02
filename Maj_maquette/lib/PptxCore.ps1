@@ -2241,6 +2241,440 @@ function New-PptxSourcesFromAllSlides {
     })
 }
 
+function Test-PptxGxFtFileName {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($Path)
+    $baseName = $baseName -replace '^_+', ''
+    $words = @($baseName -split '\s+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($words.Count -lt 2) {
+        return $false
+    }
+
+    return $words[1].StartsWith('FT', [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Read-PptxPackageText {
+    param(
+        [string]$Path,
+        [string]$EntryName
+    )
+
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $entry = $zip.GetEntry($EntryName)
+        if ($null -eq $entry) {
+            throw "Entrée introuvable dans le fichier : $EntryName"
+        }
+        $reader = New-Object System.IO.StreamReader($entry.Open(), [System.Text.Encoding]::UTF8)
+        try { return $reader.ReadToEnd() }
+        finally { $reader.Dispose() }
+    }
+    finally {
+        $zip.Dispose()
+    }
+}
+
+function Get-PptxPackageEntryNames {
+    param(
+        [string]$Path,
+        [string]$Pattern
+    )
+
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $names = New-Object System.Collections.Generic.List[string]
+        foreach ($entry in $zip.Entries) {
+            if ($entry.FullName -match $Pattern) {
+                [void]$names.Add($entry.FullName)
+            }
+        }
+        Write-Output -NoEnumerate $names
+    }
+    finally {
+        $zip.Dispose()
+    }
+}
+
+function Get-PptxDrawingDocument {
+    param([string]$Xml)
+
+    $document = New-Object System.Xml.XmlDocument
+    $document.PreserveWhitespace = $true
+    $document.LoadXml($Xml)
+    $ns = New-Object System.Xml.XmlNamespaceManager($document.NameTable)
+    $ns.AddNamespace('a', 'http://schemas.openxmlformats.org/drawingml/2006/main')
+    $ns.AddNamespace('p', 'http://schemas.openxmlformats.org/presentationml/2006/main')
+    $ns.AddNamespace('r', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships')
+    return [pscustomobject]@{ Document = $document; Ns = $ns }
+}
+
+function Get-PptxDrawingShapeBox {
+    param($Shape, $Ns)
+
+    $off = $Shape.SelectSingleNode('p:spPr/a:xfrm/a:off', $Ns)
+    $ext = $Shape.SelectSingleNode('p:spPr/a:xfrm/a:ext', $Ns)
+    if ($null -eq $off -or $null -eq $ext) {
+        return $null
+    }
+
+    return [pscustomobject]@{
+        X  = [int64]$off.GetAttribute('x')
+        Y  = [int64]$off.GetAttribute('y')
+        Cx = [int64]$ext.GetAttribute('cx')
+        Cy = [int64]$ext.GetAttribute('cy')
+    }
+}
+
+function Test-PptxDrawingZone {
+    param(
+        $Left,
+        $Right,
+        [int64]$ToleranceX = 180000,
+        [int64]$ToleranceY = 180000,
+        [int64]$ToleranceCx = 180000,
+        [int64]$ToleranceCy = 180000
+    )
+
+    if ($null -eq $Left -or $null -eq $Right) {
+        return $false
+    }
+
+    return ([Math]::Abs($Left.X - $Right.X) -le $ToleranceX -and [Math]::Abs($Left.Y - $Right.Y) -le $ToleranceY -and [Math]::Abs($Left.Cx - $Right.Cx) -le $ToleranceCx -and [Math]::Abs($Left.Cy - $Right.Cy) -le $ToleranceCy)
+}
+
+function Find-PptxDrawingTitledShape {
+    param($Document, $Ns, [string]$Title)
+
+    foreach ($path in @('//p:sp', '//p:pic', '//p:cxnSp', '//p:grpSp')) {
+        $shapes = $Document.SelectNodes($path, $Ns)
+        if ($null -eq $shapes) { continue }
+        foreach ($shape in $shapes) {
+            $mark = $null
+            foreach ($relative in @('p:nvSpPr/p:cNvPr', 'p:nvPicPr/p:cNvPr', 'p:nvCxnSpPr/p:cNvPr', 'p:nvGrpSpPr/p:cNvPr')) {
+                $mark = $shape.SelectSingleNode($relative, $Ns)
+                if ($null -ne $mark) { break }
+            }
+            if ($null -ne $mark -and $mark.GetAttribute('title') -eq $Title) {
+                return $shape
+            }
+        }
+    }
+
+    return $null
+}
+
+function Find-PptxDrawingZoneShape {
+    param(
+        $Document,
+        $Ns,
+        $Box,
+        [int64]$ToleranceX = 180000,
+        [int64]$ToleranceY = 180000,
+        [int64]$ToleranceCx = 180000,
+        [int64]$ToleranceCy = 180000
+    )
+
+    $best = $null
+    $bestScore = [int64]::MaxValue
+    $shapes = $Document.SelectNodes('//p:sp', $Ns)
+    if ($null -eq $shapes) { return $null }
+    foreach ($shape in $shapes) {
+        $candidate = Get-PptxDrawingShapeBox -Shape $shape -Ns $Ns
+        if (-not (Test-PptxDrawingZone -Left $Box -Right $candidate -ToleranceX $ToleranceX -ToleranceY $ToleranceY -ToleranceCx $ToleranceCx -ToleranceCy $ToleranceCy)) {
+            continue
+        }
+        $score = [Math]::Abs($Box.X - $candidate.X) + [Math]::Abs($Box.Y - $candidate.Y) + [Math]::Abs($Box.Cx - $candidate.Cx) + [Math]::Abs($Box.Cy - $candidate.Cy)
+        if ($score -lt $bestScore) {
+            $best = $shape
+            $bestScore = $score
+        }
+    }
+
+    return $best
+}
+
+function Set-PptxDrawingShapeId {
+    param($Shape, $Ns, [string]$Id)
+
+    foreach ($relative in @('p:nvSpPr/p:cNvPr', 'p:nvPicPr/p:cNvPr', 'p:nvCxnSpPr/p:cNvPr', 'p:nvGrpSpPr/p:cNvPr')) {
+        $mark = $Shape.SelectSingleNode($relative, $Ns)
+        if ($null -ne $mark) {
+            $mark.SetAttribute('id', $Id)
+            return
+        }
+    }
+}
+
+function Get-PptxDrawingNextShapeId {
+    param($Document, $Ns)
+
+    $next = 1
+    $marks = $Document.SelectNodes('//p:cNvPr', $Ns)
+    if ($null -eq $marks) { return $next }
+    foreach ($mark in $marks) {
+        $id = 0
+        if ([int]::TryParse($mark.GetAttribute('id'), [ref]$id) -and $id -ge $next) {
+            $next = $id + 1
+        }
+    }
+
+    return $next
+}
+
+function ConvertTo-PptxDrawingXmlText {
+    param($Document)
+
+    $xml = $Document.OuterXml
+    if (-not $xml.StartsWith('<?xml')) {
+        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + $xml
+    }
+
+    return $xml
+}
+
+function Write-PptxPackageText {
+    param($Zip, [string]$EntryName, [string]$Xml)
+
+    $entry = $Zip.GetEntry($EntryName)
+    if ($null -eq $entry) {
+        throw "Entrée absente du fichier : $EntryName"
+    }
+    $entry.Delete()
+    $created = $Zip.CreateEntry($EntryName)
+    $stream = $created.Open()
+    try {
+        $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($Xml)
+        $stream.Write($bytes, 0, $bytes.Length)
+    }
+    finally {
+        $stream.Dispose()
+    }
+}
+
+function Get-PptxGxMasterShape {
+    param(
+        [string]$TemplatePath,
+        [string]$Title
+    )
+
+    $masters = Get-PptxPackageEntryNames -Path $TemplatePath -Pattern '^ppt/slideMasters/slideMaster\d+\.xml$'
+    foreach ($entryName in $masters) {
+        $master = Get-PptxDrawingDocument -Xml (Read-PptxPackageText -Path $TemplatePath -EntryName $entryName)
+        $shape = Find-PptxDrawingTitledShape -Document $master.Document -Ns $master.Ns -Title $Title
+        if ($null -ne $shape) {
+            return [pscustomobject]@{ Shape = $shape; Ns = $master.Ns }
+        }
+    }
+
+    return $null
+}
+
+function Update-PptxGxMasterShapes {
+    param(
+        [Parameter(Mandatory = $true)][string]$TemplatePath,
+        [Parameter(Mandatory = $true)][string]$OutputPath
+    )
+
+    $pageShape = Get-PptxGxMasterShape -TemplatePath $TemplatePath -Title 'Page'
+    if ($null -eq $pageShape) {
+        throw "Zone 'Page' introuvable dans le masque de MAQUETTE_GX-FT-."
+    }
+
+    $replacements = New-Object System.Collections.Generic.List[object]
+    foreach ($title in @('Titre', 'Redacteur')) {
+        $source = Get-PptxGxMasterShape -TemplatePath $TemplatePath -Title $title
+        if ($null -eq $source) {
+            throw "Zone '$title' introuvable dans le masque de MAQUETTE_GX-FT-."
+        }
+        $box = Get-PptxDrawingShapeBox -Shape $source.Shape -Ns $source.Ns
+        if ($null -eq $box) {
+            throw "Zone '$title' sans emplacement dans le masque de MAQUETTE_GX-FT-."
+        }
+        $toleranceX = [int64]72000
+        $toleranceY = [int64]72000
+        $toleranceCx = [int64]180000
+        if ($title -eq 'Titre') {
+            $toleranceX = [int64]360000
+            $toleranceY = [int64]108000
+            $toleranceCx = [int64]720000
+        }
+        [void]$replacements.Add([pscustomobject]@{
+            Title       = $title
+            Source      = $source
+            Box         = $box
+            ToleranceX  = $toleranceX
+            ToleranceY  = $toleranceY
+            ToleranceCx = $toleranceCx
+        })
+    }
+
+    $pageAdded = 0
+    $pagePresent = 0
+    $replaced = 0
+    $zip = [System.IO.Compression.ZipFile]::Open($OutputPath, [System.IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $destMasters = New-Object System.Collections.Generic.List[string]
+        foreach ($entry in $zip.Entries) {
+            if ($entry.FullName -match '^ppt/slideMasters/slideMaster\d+\.xml$') {
+                [void]$destMasters.Add($entry.FullName)
+            }
+        }
+        if ($destMasters.Count -eq 0) {
+            throw 'Masque de diapositive introuvable.'
+        }
+        foreach ($entryName in $destMasters) {
+            $entry = $zip.GetEntry($entryName)
+            $reader = New-Object System.IO.StreamReader($entry.Open(), [System.Text.Encoding]::UTF8)
+            try { $xml = $reader.ReadToEnd() }
+            finally { $reader.Dispose() }
+            $dest = Get-PptxDrawingDocument -Xml $xml
+            foreach ($item in $replacements) {
+                $target = Find-PptxDrawingZoneShape -Document $dest.Document -Ns $dest.Ns -Box $item.Box -ToleranceX $item.ToleranceX -ToleranceY $item.ToleranceY -ToleranceCx $item.ToleranceCx
+                if ($null -eq $target) {
+                    $mmX = $item.ToleranceX / 36000
+                    $mmY = $item.ToleranceY / 36000
+                    $mmCx = $item.ToleranceCx / 36000
+                    throw "Aucune zone du masque ne correspond à '$($item.Title)' (écart admis : $mmX mm en X, $mmY mm en Y, $mmCx mm en largeur)."
+                }
+                $targetId = ''
+                $targetMark = $target.SelectSingleNode('p:nvSpPr/p:cNvPr', $dest.Ns)
+                if ($null -ne $targetMark) {
+                    $targetId = $targetMark.GetAttribute('id')
+                }
+                $importedZone = $dest.Document.ImportNode($item.Source.Shape, $true)
+                if (-not [string]::IsNullOrWhiteSpace($targetId)) {
+                    Set-PptxDrawingShapeId -Shape $importedZone -Ns $dest.Ns -Id $targetId
+                }
+                [void]$target.ParentNode.ReplaceChild($importedZone, $target)
+                $replaced++
+            }
+            if ($null -ne (Find-PptxDrawingTitledShape -Document $dest.Document -Ns $dest.Ns -Title 'Page')) {
+                $pagePresent++
+            }
+            else {
+                $imported = $dest.Document.ImportNode($pageShape.Shape, $true)
+                Set-PptxDrawingShapeId -Shape $imported -Ns $dest.Ns -Id ([string](Get-PptxDrawingNextShapeId -Document $dest.Document -Ns $dest.Ns))
+                $tree = $dest.Document.SelectSingleNode('/p:sldMaster/p:cSld/p:spTree', $dest.Ns)
+                if ($null -eq $tree) {
+                    throw 'Arborescence du masque introuvable.'
+                }
+                $ext = $null
+                foreach ($child in @($tree.ChildNodes)) {
+                    if ($child.LocalName -eq 'extLst') { $ext = $child }
+                }
+                if ($null -ne $ext) {
+                    [void]$tree.InsertBefore($imported, $ext)
+                }
+                else {
+                    [void]$tree.AppendChild($imported)
+                }
+                $pageAdded++
+            }
+            Write-PptxPackageText -Zip $zip -EntryName $entryName -Xml (ConvertTo-PptxDrawingXmlText $dest.Document)
+        }
+    }
+    finally {
+        $zip.Dispose()
+    }
+
+    return [pscustomobject]@{ Added = $pageAdded; Present = $pagePresent; Replaced = $replaced }
+}
+
+function Invoke-PptxGxMaquetteAdjustments {
+    param(
+        [Parameter(Mandatory = $true)][string]$TemplatePath,
+        [Parameter(Mandatory = $true)][string]$DocumentPath,
+        [Parameter(Mandatory = $true)][string]$OutputPath
+    )
+
+    if (-not (Test-Path -LiteralPath $TemplatePath -PathType Leaf)) {
+        throw "MAQUETTE_GX-FT- introuvable : $TemplatePath"
+    }
+    if (-not (Test-Path -LiteralPath $DocumentPath -PathType Leaf)) {
+        throw "Fichier introuvable : $DocumentPath"
+    }
+
+    $sourceFull = [System.IO.Path]::GetFullPath($DocumentPath)
+    $outputFull = [System.IO.Path]::GetFullPath($OutputPath)
+    if ($sourceFull.Equals($outputFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Le fichier de sortie GX doit être différent du fichier source.'
+    }
+
+    $templateSlide = Get-PptxDrawingDocument -Xml (Read-PptxPackageText -Path $TemplatePath -EntryName 'ppt/slides/slide1.xml')
+    $sourceShape = Find-PptxDrawingTitledShape -Document $templateSlide.Document -Ns $templateSlide.Ns -Title 'Titre_pr'
+    $sourceBox = $null
+    if ($null -ne $sourceShape) {
+        $sourceBox = Get-PptxDrawingShapeBox -Shape $sourceShape -Ns $templateSlide.Ns
+    }
+    if ($null -eq $sourceShape -or $null -eq $sourceBox) {
+        throw "Zone de texte 'Titre_pr' introuvable sur la première page de MAQUETTE_GX-FT-."
+    }
+
+    $documentSlide = Get-PptxDrawingDocument -Xml (Read-PptxPackageText -Path $DocumentPath -EntryName 'ppt/slides/slide1.xml')
+    $targetShape = Find-PptxDrawingZoneShape -Document $documentSlide.Document -Ns $documentSlide.Ns -Box $sourceBox
+    if ($null -eq $targetShape) {
+        throw "Aucune zone de texte ne correspond à 'Titre_pr' (écart admis : 5 mm)."
+    }
+    $targetId = ''
+    $targetMark = $targetShape.SelectSingleNode('p:nvSpPr/p:cNvPr', $documentSlide.Ns)
+    if ($null -ne $targetMark) {
+        $targetId = $targetMark.GetAttribute('id')
+    }
+    $imported = $documentSlide.Document.ImportNode($sourceShape, $true)
+    if (-not [string]::IsNullOrWhiteSpace($targetId)) {
+        Set-PptxDrawingShapeId -Shape $imported -Ns $documentSlide.Ns -Id $targetId
+    }
+    [void]$targetShape.ParentNode.ReplaceChild($imported, $targetShape)
+    $slideXml = ConvertTo-PptxDrawingXmlText $documentSlide.Document
+
+    $directory = [System.IO.Path]::GetDirectoryName($outputFull)
+    if (-not [string]::IsNullOrWhiteSpace($directory) -and -not (Test-Path -LiteralPath $directory)) {
+        New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    }
+    Copy-Item -LiteralPath $sourceFull -Destination $outputFull -Force
+    $zip = [System.IO.Compression.ZipFile]::Open($outputFull, [System.IO.Compression.ZipArchiveMode]::Update)
+    try {
+        Write-PptxPackageText -Zip $zip -EntryName 'ppt/slides/slide1.xml' -Xml $slideXml
+    }
+    finally {
+        $zip.Dispose()
+    }
+
+    $page = Update-PptxGxMasterShapes -TemplatePath $TemplatePath -OutputPath $outputFull
+    return [pscustomobject]@{
+        Path        = $outputFull
+        PageAdded   = $page.Added
+        PagePresent = $page.Present
+        Replaced    = $page.Replaced
+    }
+}
+
+function Resolve-PptxGxFtMaquettePath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RootFolder
+    )
+
+    $directPath = Join-Path $RootFolder 'MAQUETTE_GX-FT-.pptx'
+    if (Test-Path -LiteralPath $directPath -PathType Leaf) {
+        return (Resolve-Path -LiteralPath $directPath).Path
+    }
+
+    $match = Get-ChildItem -LiteralPath $RootFolder -Filter '*.pptx' -File |
+        Where-Object { $_.Name -ieq 'MAQUETTE_GX-FT-.pptx' } |
+        Select-Object -First 1
+
+    if ($null -eq $match) {
+        throw "Fichier MAQUETTE_GX-FT-.pptx introuvable dans : $RootFolder"
+    }
+
+    return $match.FullName
+}
+
 function Resolve-PptxMaquettePath {
     param(
         [Parameter(Mandatory = $true)]
@@ -2281,7 +2715,7 @@ function Get-PptxTargetFilesInSubfolders {
                 continue
             }
 
-            if ($file.Name -ieq 'MAQUETTE.pptx') {
+            if ($file.Name -ieq 'MAQUETTE.pptx' -or $file.Name -ieq 'MAQUETTE_GX-FT-.pptx') {
                 continue
             }
 
@@ -2312,6 +2746,7 @@ function Invoke-PptxFolderBatchRemaster {
 
     $resolvedRoot = (Resolve-Path -LiteralPath $RootFolder).Path
     $maquettePath = Resolve-PptxMaquettePath -RootFolder $resolvedRoot
+    $gxMaquettePath = ''
     $targetFiles = @(Get-PptxTargetFilesInSubfolders -RootFolder $resolvedRoot -MaquettePath $maquettePath)
 
     $messages = New-Object System.Collections.Generic.List[string]
@@ -2359,15 +2794,42 @@ function Invoke-PptxFolderBatchRemaster {
                 continue
             }
 
-            & $writeBatchMessage "[$fileIndex/$($targetFiles.Count)] En cours : $relativePath ($slideCount slide(s))..."
+            $templatePath = $maquettePath
+            $gxAdjust = Test-PptxGxFtFileName -Path $targetFile
+            if ($gxAdjust) {
+                if ([string]::IsNullOrWhiteSpace($gxMaquettePath)) {
+                    $gxMaquettePath = Resolve-PptxGxFtMaquettePath -RootFolder $resolvedRoot
+                }
+                $templatePath = $gxMaquettePath
+                & $writeBatchMessage "[$fileIndex/$($targetFiles.Count)] Maquette GX-FT : $relativePath ($slideCount slide(s))..."
+            }
+            else {
+                & $writeBatchMessage "[$fileIndex/$($targetFiles.Count)] En cours : $relativePath ($slideCount slide(s))..."
+            }
 
             $sources = New-PptxSourcesFromAllSlides -SourcePath $targetFile
             $tempOutput = Join-Path ([System.IO.Path]::GetTempPath()) ("pptx-remaster-" + [Guid]::NewGuid().ToString('N') + '.pptx')
 
             try {
-                $result = Invoke-PptxSlideCompilation -TemplatePath $maquettePath -OutputPath $tempOutput `
+                $result = Invoke-PptxSlideCompilation -TemplatePath $templatePath -OutputPath $tempOutput `
                     -MasterMetadataPath $targetFile -Sources $sources `
                     -TemplateMasterName $TemplateMasterName -TemplateLayoutName $TemplateLayoutName
+
+                if ($gxAdjust) {
+                    $adjustOutput = Join-Path ([System.IO.Path]::GetTempPath()) ("pptx-gx-" + [Guid]::NewGuid().ToString('N') + '.pptx')
+                    try {
+                        $gxResult = Invoke-PptxGxMaquetteAdjustments -TemplatePath $templatePath -DocumentPath $tempOutput -OutputPath $adjustOutput
+                        Remove-Item -LiteralPath $tempOutput -Force
+                        $tempOutput = $adjustOutput
+                        $pageNote = if ($gxResult.PageAdded -gt 0) { 'Page ajoutée' } else { 'Page déjà présente' }
+                        & $writeBatchMessage "Zones GX : Titre_pr, Titre, Redacteur, $pageNote"
+                    }
+                    finally {
+                        if ((Test-Path -LiteralPath $adjustOutput) -and ($adjustOutput -ne $tempOutput)) {
+                            Remove-Item -LiteralPath $adjustOutput -Force -ErrorAction SilentlyContinue
+                        }
+                    }
+                }
 
                 Move-Item -LiteralPath $tempOutput -Destination $targetFile -Force
                 [void]$processedFiles.Add($targetFile)

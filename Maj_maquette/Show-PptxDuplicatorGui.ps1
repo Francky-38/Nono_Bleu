@@ -76,7 +76,7 @@ $form.Text = 'maj_maquette'
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
-$form.ClientSize = New-Object System.Drawing.Size(780, 560)
+$form.ClientSize = New-Object System.Drawing.Size(780, 590)
 
 $folderBox = Add-LabeledControl -Parent $form -LabelText 'Dossier racine :' -Top 20 -BuildControl {
     $textBox = New-Object System.Windows.Forms.TextBox
@@ -93,36 +93,25 @@ $browseFolderButton.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
 $browseFolderButton.FlatStyle = 'Standard'
 [void]$form.Controls.Add($browseFolderButton)
 
-$folderBox.Text = 'Z:\02_FEG\Programmation\IVECO\Maj Maquette\Exemple\_LILLE MH 12M 3P GAZ DMS 12639869 202600306SA'
+$folderBox.Text = 'C:\Users\franc\Projects\__Exemple d''arbo_pour Nono_bleu\Exemple Marché sur poste\_LILLE MH 12M 3P GAZ DMS 12639869 202600466SA'
 
 $infoLabel = New-Object System.Windows.Forms.Label
 $infoLabel.Text = @'
-Le dossier doit contenir MAQUETTE.pptx (modèle).
 Chaque fichier .pptx des sous-dossiers est remasterisé sur place :
 toutes ses pages sont conservées, avec le masque et les dispositions de la maquette.
+Cas Urbanway : le dossier racine contient uniquement MAQUETTE.pptx.
+Cas GX : le dossier racine contient MAQUETTE.pptx et MAQUETTE_GX-FT-.pptx.
+Si le deuxième mot du nom commence par FT, c'est MAQUETTE_GX-FT-.pptx qui est utilisée.
 '@
 $infoLabel.AutoSize = $false
 $infoLabel.Width = 740
-$infoLabel.Height = 56
+$infoLabel.Height = 92
 $infoLabel.Location = New-Object System.Drawing.Point(16, 58)
 [void]$form.Controls.Add($infoLabel)
 
-$scopeLabel = New-Object System.Windows.Forms.Label
-$scopeLabel.Text = 'La version actuelle ne prend en compte que les Urbanway. Ne pas utiliser pour les GX.'
-$scopeLabel.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
-$scopeLabel.ForeColor = [System.Drawing.Color]::FromArgb(140, 40, 0)
-$scopeLabel.BackColor = [System.Drawing.Color]::FromArgb(255, 243, 205)
-$scopeLabel.TextAlign = 'MiddleLeft'
-$scopeLabel.AutoSize = $false
-$scopeLabel.Width = 740
-$scopeLabel.Height = 28
-$scopeLabel.Padding = New-Object System.Windows.Forms.Padding(8, 0, 8, 0)
-$scopeLabel.Location = New-Object System.Drawing.Point(16, 122)
-[void]$form.Controls.Add($scopeLabel)
-
 $runButton = New-Object System.Windows.Forms.Button
 $runButton.Text = 'Lancer le traitement'
-$runButton.Location = New-Object System.Drawing.Point(16, 162)
+$runButton.Location = New-Object System.Drawing.Point(16, 160)
 $runButton.Size = New-Object System.Drawing.Size(744, 32)
 $runButton.UseVisualStyleBackColor = $false
 $runButton.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
@@ -132,13 +121,13 @@ $runButton.FlatStyle = 'Standard'
 $logLabel = New-Object System.Windows.Forms.Label
 $logLabel.Text = 'Journal :'
 $logLabel.AutoSize = $true
-$logLabel.Location = New-Object System.Drawing.Point(16, 208)
+$logLabel.Location = New-Object System.Drawing.Point(16, 202)
 [void]$form.Controls.Add($logLabel)
 
 $logBox = New-Object System.Windows.Forms.RichTextBox
 $logBox.ReadOnly = $true
-$logBox.Location = New-Object System.Drawing.Point(16, 230)
-$logBox.Size = New-Object System.Drawing.Size(744, 304)
+$logBox.Location = New-Object System.Drawing.Point(16, 224)
+$logBox.Size = New-Object System.Drawing.Size(744, 348)
 $logBox.BackColor = [System.Drawing.Color]::White
 $logBox.Font = New-Object System.Drawing.Font('Consolas', 9)
 [void]$form.Controls.Add($logBox)
@@ -209,6 +198,6 @@ $browseFolderButton.Add_Click({
 
 $runButton.Add_Click({ Invoke-GuiBatchRemaster })
 
-Write-LogEntry -LogBox $logBox -Text 'Sélectionnez le dossier racine contenant MAQUETTE.pptx, puis lancez le traitement.' -Color ([System.Drawing.Color]::Gray)
+Write-LogEntry -LogBox $logBox -Text 'Urbanway : MAQUETTE.pptx. GX : MAQUETTE.pptx et MAQUETTE_GX-FT-.pptx. Puis lancez le traitement.' -Color ([System.Drawing.Color]::Gray)
 
 [void]$form.ShowDialog()

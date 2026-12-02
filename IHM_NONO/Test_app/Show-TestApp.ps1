@@ -522,54 +522,437 @@ function Add-Journal {
     $Box.ScrollToCaret()
 }
 
-function Start-EvolPlanExport {
-    $oldMarket = $script:EvolOldMarketBox.Text.Trim()
-    $market = $script:EvolMarketBox.Text.Trim()
-    $rawName = $script:EvolConstitBox.Text.Trim().Trim('"')
-    if ([string]::IsNullOrWhiteSpace($oldMarket) -or -not (Test-Path -LiteralPath $oldMarket -PathType Container)) {
-        Add-Journal -Text "Dossier de l'ancien marché introuvable." -Color ([System.Drawing.Color]::DarkRed) -Box $script:EvolJournal
-        return
+function Get-MaqOutputPath {
+    param([string]$DocumentPath)
+    $documentPath = ([string]$DocumentPath).Trim().Trim('"')
+    if ([string]::IsNullOrWhiteSpace($documentPath)) {
+        return ''
     }
-    if ([string]::IsNullOrWhiteSpace($market) -or -not (Test-Path -LiteralPath $market -PathType Container)) {
-        Add-Journal -Text 'Dossier du nouveau marché introuvable.' -Color ([System.Drawing.Color]::DarkRed) -Box $script:EvolJournal
-        return
+    $directory = [System.IO.Path]::GetDirectoryName($documentPath)
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($documentPath)
+    $extension = [System.IO.Path]::GetExtension($documentPath)
+    if ([string]::IsNullOrWhiteSpace($extension)) {
+        $extension = '.pptx'
     }
-    $fileName = [System.IO.Path]::GetFileName($rawName)
-    if ([string]::IsNullOrWhiteSpace($fileName)) {
-        Add-Journal -Text 'Indiquez le nom du fichier de constit.' -Color ([System.Drawing.Color]::DarkRed) -Box $script:EvolJournal
-        return
+    if ([string]::IsNullOrWhiteSpace($directory)) {
+        return ($name + '_sortie' + $extension)
     }
-    $constit = Join-Path (Join-Path $market '12- Dossier Suivi Marche') $fileName
-    if (-not (Test-Path -LiteralPath $constit -PathType Leaf)) {
-        Add-Journal -Text "Fichier de constit introuvable : $constit" -Color ([System.Drawing.Color]::DarkRed) -Box $script:EvolJournal
-        return
-    }
+    return (Join-Path $directory ($name + '_sortie' + $extension))
+}
 
+function Read-MaqSlideXml {
+    param(
+        [string]$Path,
+        [string]$EntryName = 'ppt/slides/slide1.xml'
+    )
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
     try {
-        $core = Join-Path $script:NonoRoot 'Préparation_export\compare_export\lib\NomenclatureCompareCore.ps1'
-        . $core
-        Add-Journal -Text "Lecture des plans et de $fileName..." -Color ([System.Drawing.Color]::DarkGreen) -Box $script:EvolJournal
-        $warnings = New-Object System.Collections.Generic.List[string]
-        $sheet = Build-EvolPlansSheet -OldMarketPath $oldMarket -NewMarketPath $market -ConstitPath $constit -Warnings $warnings
-        foreach ($warning in $warnings) {
-            Add-Journal -Text $warning -Color ([System.Drawing.Color]::DarkOrange) -Box $script:EvolJournal
+        $entry = $zip.GetEntry($EntryName)
+        if ($null -eq $entry) {
+            throw "Première page introuvable dans $Path"
         }
-        $grid = New-Object System.Collections.Generic.List[object]
-        [void]$grid.Add($sheet.Header)
-        foreach ($line in $sheet.Rows) {
-            [void]$grid.Add($line)
+        $reader = New-Object System.IO.StreamReader($entry.Open(), [System.Text.Encoding]::UTF8)
+        try { return $reader.ReadToEnd() }
+        finally { $reader.Dispose() }
+    }
+    finally {
+        $zip.Dispose()
+    }
+}
+
+function Get-MaqSlideDocument {
+    param([string]$Xml)
+    $document = New-Object System.Xml.XmlDocument
+    $document.PreserveWhitespace = $true
+    $document.LoadXml($Xml)
+    $ns = New-Object System.Xml.XmlNamespaceManager($document.NameTable)
+    $ns.AddNamespace('a', 'http://schemas.openxmlformats.org/drawingml/2006/main')
+    $ns.AddNamespace('p', 'http://schemas.openxmlformats.org/presentationml/2006/main')
+    $ns.AddNamespace('r', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships')
+    return [pscustomobject]@{ Document = $document; Ns = $ns }
+}
+
+function Get-MaqShapeBox {
+    param($Shape, $Ns)
+    $off = $Shape.SelectSingleNode('p:spPr/a:xfrm/a:off', $Ns)
+    $ext = $Shape.SelectSingleNode('p:spPr/a:xfrm/a:ext', $Ns)
+    if ($null -eq $off -or $null -eq $ext) {
+        return $null
+    }
+    return [pscustomobject]@{
+        X  = [int64]$off.GetAttribute('x')
+        Y  = [int64]$off.GetAttribute('y')
+        Cx = [int64]$ext.GetAttribute('cx')
+        Cy = [int64]$ext.GetAttribute('cy')
+    }
+}
+
+function Test-MaqSameZone {
+    param(
+        $Left,
+        $Right,
+        [int64]$ToleranceX = 180000,
+        [int64]$ToleranceY = 180000,
+        [int64]$ToleranceCx = 180000,
+        [int64]$ToleranceCy = 180000
+    )
+    if ($null -eq $Left -or $null -eq $Right) {
+        return $false
+    }
+    return ([Math]::Abs($Left.X - $Right.X) -le $ToleranceX -and [Math]::Abs($Left.Y - $Right.Y) -le $ToleranceY -and [Math]::Abs($Left.Cx - $Right.Cx) -le $ToleranceCx -and [Math]::Abs($Left.Cy - $Right.Cy) -le $ToleranceCy)
+}
+
+function Get-MaqPackageEntries {
+    param(
+        [string]$Path,
+        [string]$Pattern
+    )
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $names = New-Object System.Collections.Generic.List[string]
+        foreach ($entry in $zip.Entries) {
+            if ($entry.FullName -match $Pattern) {
+                [void]$names.Add($entry.FullName)
+            }
         }
-        $output = Join-Path (Join-Path $market '12- Dossier Suivi Marche') 'sortie.xlsx'
-        $bytes = [Nono.XlsxMemoryIO]::WriteNamedSheet('EvolPlans', $grid, 14)
-        if (Test-Path -LiteralPath $output) {
-            Remove-Item -LiteralPath $output -Force
+        Write-Output -NoEnumerate $names
+    }
+    finally {
+        $zip.Dispose()
+    }
+}
+
+function Find-MaqTitledShape {
+    param($Document, $Ns, [string]$Title)
+    foreach ($path in @('//p:sp', '//p:pic', '//p:cxnSp', '//p:grpSp')) {
+        $shapes = $Document.SelectNodes($path, $Ns)
+        if ($null -eq $shapes) { continue }
+        foreach ($shape in $shapes) {
+            $mark = $null
+            foreach ($relative in @('p:nvSpPr/p:cNvPr', 'p:nvPicPr/p:cNvPr', 'p:nvCxnSpPr/p:cNvPr', 'p:nvGrpSpPr/p:cNvPr')) {
+                $mark = $shape.SelectSingleNode($relative, $Ns)
+                if ($null -ne $mark) { break }
+            }
+            if ($null -ne $mark -and $mark.GetAttribute('title') -eq $Title) {
+                return $shape
+            }
         }
-        [System.IO.File]::WriteAllBytes($output, $bytes)
-        Add-Journal -Text ("EvolPlans : {0} ancien(s), {1} nouveau(x), {2} évolution(s)." -f $sheet.Removed, $sheet.Added, $sheet.Evolved) -Color ([System.Drawing.Color]::DarkBlue) -Box $script:EvolJournal
-        Add-Journal -Text "Fichier écrit : $output" -Color ([System.Drawing.Color]::DarkGreen) -Box $script:EvolJournal
+    }
+    return $null
+}
+
+function Set-MaqShapeId {
+    param($Shape, $Ns, [string]$Id)
+    foreach ($relative in @('p:nvSpPr/p:cNvPr', 'p:nvPicPr/p:cNvPr', 'p:nvCxnSpPr/p:cNvPr', 'p:nvGrpSpPr/p:cNvPr')) {
+        $mark = $Shape.SelectSingleNode($relative, $Ns)
+        if ($null -ne $mark) {
+            $mark.SetAttribute('id', $Id)
+            return
+        }
+    }
+}
+
+function Get-MaqNextShapeId {
+    param($Document, $Ns)
+    $next = 1
+    $marks = $Document.SelectNodes('//p:cNvPr', $Ns)
+    if ($null -eq $marks) { return $next }
+    foreach ($mark in $marks) {
+        $id = 0
+        if ([int]::TryParse($mark.GetAttribute('id'), [ref]$id) -and $id -ge $next) {
+            $next = $id + 1
+        }
+    }
+    return $next
+}
+
+function ConvertTo-MaqXmlText {
+    param($Document)
+    $xml = $Document.OuterXml
+    if (-not $xml.StartsWith('<?xml')) {
+        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + $xml
+    }
+    return $xml
+}
+
+function Write-MaqZipText {
+    param($Zip, [string]$EntryName, [string]$Xml)
+    $entry = $Zip.GetEntry($EntryName)
+    if ($null -eq $entry) {
+        throw "Entrée absente du fichier : $EntryName"
+    }
+    $entry.Delete()
+    $created = $Zip.CreateEntry($EntryName)
+    $stream = $created.Open()
+    try {
+        $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($Xml)
+        $stream.Write($bytes, 0, $bytes.Length)
+    }
+    finally {
+        $stream.Dispose()
+    }
+}
+
+function Find-MaqZoneShape {
+    param(
+        $Document,
+        $Ns,
+        $Box,
+        [int64]$ToleranceX = 180000,
+        [int64]$ToleranceY = 180000,
+        [int64]$ToleranceCx = 180000,
+        [int64]$ToleranceCy = 180000
+    )
+    $best = $null
+    $bestScore = [int64]::MaxValue
+    $shapes = $Document.SelectNodes('//p:sp', $Ns)
+    if ($null -eq $shapes) { return $null }
+    foreach ($shape in $shapes) {
+        $candidate = Get-MaqShapeBox -Shape $shape -Ns $Ns
+        if (-not (Test-MaqSameZone -Left $Box -Right $candidate -ToleranceX $ToleranceX -ToleranceY $ToleranceY -ToleranceCx $ToleranceCx -ToleranceCy $ToleranceCy)) { continue }
+        $score = [Math]::Abs($Box.X - $candidate.X) + [Math]::Abs($Box.Y - $candidate.Y) + [Math]::Abs($Box.Cx - $candidate.Cx) + [Math]::Abs($Box.Cy - $candidate.Cy)
+        if ($score -lt $bestScore) {
+            $best = $shape
+            $bestScore = $score
+        }
+    }
+    return $best
+}
+
+function Get-MaqMasterTitledShape {
+    param(
+        [string]$TemplatePath,
+        [string]$Title
+    )
+    $masters = Get-MaqPackageEntries -Path $TemplatePath -Pattern '^ppt/slideMasters/slideMaster\d+\.xml$'
+    foreach ($entryName in $masters) {
+        $master = Get-MaqSlideDocument -Xml (Read-MaqSlideXml -Path $TemplatePath -EntryName $entryName)
+        $shape = Find-MaqTitledShape -Document $master.Document -Ns $master.Ns -Title $Title
+        if ($null -ne $shape) {
+            return [pscustomobject]@{ Shape = $shape; Ns = $master.Ns }
+        }
+    }
+    return $null
+}
+
+function Add-MaqMasterPageShape {
+    param(
+        [Parameter(Mandatory = $true)][string]$TemplatePath,
+        [Parameter(Mandatory = $true)][string]$OutputPath
+    )
+    $pageShape = Get-MaqMasterTitledShape -TemplatePath $TemplatePath -Title 'Page'
+    if ($null -eq $pageShape) {
+        throw "Zone 'Page' introuvable dans le masque de Maquette_GX."
+    }
+    $replacements = New-Object System.Collections.Generic.List[object]
+    foreach ($title in @('Titre', 'Redacteur')) {
+        $source = Get-MaqMasterTitledShape -TemplatePath $TemplatePath -Title $title
+        if ($null -eq $source) {
+            throw "Zone '$title' introuvable dans le masque de Maquette_GX."
+        }
+        $box = Get-MaqShapeBox -Shape $source.Shape -Ns $source.Ns
+        if ($null -eq $box) {
+            throw "Zone '$title' sans emplacement dans le masque de Maquette_GX."
+        }
+        $toleranceX = [int64]72000
+        $toleranceY = [int64]72000
+        $toleranceCx = [int64]180000
+        if ($title -eq 'Titre') {
+            $toleranceX = [int64]360000
+            $toleranceY = [int64]108000
+            $toleranceCx = [int64]720000
+        }
+        [void]$replacements.Add([pscustomobject]@{ Title = $title; Source = $source; Box = $box; ToleranceX = $toleranceX; ToleranceY = $toleranceY; ToleranceCx = $toleranceCx })
+    }
+    $pageAdded = 0
+    $pagePresent = 0
+    $replaced = 0
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::Open($OutputPath, [System.IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $destMasters = New-Object System.Collections.Generic.List[string]
+        foreach ($entry in $zip.Entries) {
+            if ($entry.FullName -match '^ppt/slideMasters/slideMaster\d+\.xml$') {
+                [void]$destMasters.Add($entry.FullName)
+            }
+        }
+        if ($destMasters.Count -eq 0) {
+            throw 'Masque de diapositive introuvable dans Doc_PP.'
+        }
+        foreach ($entryName in $destMasters) {
+            $entry = $zip.GetEntry($entryName)
+            $reader = New-Object System.IO.StreamReader($entry.Open(), [System.Text.Encoding]::UTF8)
+            try { $xml = $reader.ReadToEnd() }
+            finally { $reader.Dispose() }
+            $dest = Get-MaqSlideDocument -Xml $xml
+            foreach ($item in $replacements) {
+                $target = Find-MaqZoneShape -Document $dest.Document -Ns $dest.Ns -Box $item.Box -ToleranceX $item.ToleranceX -ToleranceY $item.ToleranceY -ToleranceCx $item.ToleranceCx
+                if ($null -eq $target) {
+                    $mmX = $item.ToleranceX / 36000
+                    $mmY = $item.ToleranceY / 36000
+                    $mmCx = $item.ToleranceCx / 36000
+                    throw "Aucune zone du masque de Doc_PP ne correspond à '$($item.Title)' (écart admis : $mmX mm en X, $mmY mm en Y, $mmCx mm en largeur)."
+                }
+                $targetId = ''
+                $targetMark = $target.SelectSingleNode('p:nvSpPr/p:cNvPr', $dest.Ns)
+                if ($null -ne $targetMark) {
+                    $targetId = $targetMark.GetAttribute('id')
+                }
+                $importedZone = $dest.Document.ImportNode($item.Source.Shape, $true)
+                if (-not [string]::IsNullOrWhiteSpace($targetId)) {
+                    Set-MaqShapeId -Shape $importedZone -Ns $dest.Ns -Id $targetId
+                }
+                [void]$target.ParentNode.ReplaceChild($importedZone, $target)
+                $replaced++
+            }
+            if ($null -ne (Find-MaqTitledShape -Document $dest.Document -Ns $dest.Ns -Title 'Page')) {
+                $pagePresent++
+            }
+            else {
+                $imported = $dest.Document.ImportNode($pageShape.Shape, $true)
+                Set-MaqShapeId -Shape $imported -Ns $dest.Ns -Id ([string](Get-MaqNextShapeId -Document $dest.Document -Ns $dest.Ns))
+                $tree = $dest.Document.SelectSingleNode('/p:sldMaster/p:cSld/p:spTree', $dest.Ns)
+                if ($null -eq $tree) {
+                    throw 'Arborescence du masque introuvable.'
+                }
+                $ext = $null
+                foreach ($child in @($tree.ChildNodes)) {
+                    if ($child.LocalName -eq 'extLst') { $ext = $child }
+                }
+                if ($null -ne $ext) {
+                    [void]$tree.InsertBefore($imported, $ext)
+                }
+                else {
+                    [void]$tree.AppendChild($imported)
+                }
+                $pageAdded++
+            }
+            Write-MaqZipText -Zip $zip -EntryName $entryName -Xml (ConvertTo-MaqXmlText $dest.Document)
+        }
+    }
+    finally {
+        $zip.Dispose()
+    }
+    return [pscustomobject]@{ Added = $pageAdded; Present = $pagePresent; Replaced = $replaced }
+}
+
+function Export-MaqTitleShape {
+    param(
+        [Parameter(Mandatory = $true)][string]$TemplatePath,
+        [Parameter(Mandatory = $true)][string]$DocumentPath,
+        [Parameter(Mandatory = $true)][string]$OutputPath,
+        [string]$Title = 'Titre_pr'
+    )
+    if (-not (Test-Path -LiteralPath $TemplatePath -PathType Leaf)) {
+        throw "Maquette_GX introuvable : $TemplatePath"
+    }
+    if (-not (Test-Path -LiteralPath $DocumentPath -PathType Leaf)) {
+        throw "Doc_PP introuvable : $DocumentPath"
+    }
+    if ([string]::IsNullOrWhiteSpace($OutputPath)) {
+        throw 'Indiquez le fichier de sortie.'
+    }
+    $sourceFull = [System.IO.Path]::GetFullPath($DocumentPath)
+    $outputFull = [System.IO.Path]::GetFullPath($OutputPath)
+    if ($sourceFull.Equals($outputFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Le fichier de sortie doit être différent de Doc_PP.'
+    }
+    $templateSlide = Get-MaqSlideDocument -Xml (Read-MaqSlideXml -Path $TemplatePath)
+    $sourceShape = $null
+    $sourceBox = $null
+    foreach ($shape in @($templateSlide.Document.SelectNodes('//p:sp', $templateSlide.Ns))) {
+        $mark = $shape.SelectSingleNode('p:nvSpPr/p:cNvPr', $templateSlide.Ns)
+        if ($null -eq $mark) { continue }
+        if ($mark.GetAttribute('title') -ne $Title) { continue }
+        $sourceShape = $shape
+        $sourceBox = Get-MaqShapeBox -Shape $shape -Ns $templateSlide.Ns
+        break
+    }
+    if ($null -eq $sourceShape -or $null -eq $sourceBox) {
+        throw "Zone de texte '$Title' introuvable sur la première page de Maquette_GX."
+    }
+    $documentSlide = Get-MaqSlideDocument -Xml (Read-MaqSlideXml -Path $DocumentPath)
+    $targetShape = $null
+    foreach ($shape in @($documentSlide.Document.SelectNodes('//p:sp', $documentSlide.Ns))) {
+        $box = Get-MaqShapeBox -Shape $shape -Ns $documentSlide.Ns
+        if (Test-MaqSameZone -Left $sourceBox -Right $box) {
+            $targetShape = $shape
+            break
+        }
+    }
+    if ($null -eq $targetShape) {
+        throw "Aucune zone de texte de Doc_PP ne correspond à '$Title' (écart admis : 5 mm)."
+    }
+    $targetMark = $targetShape.SelectSingleNode('p:nvSpPr/p:cNvPr', $documentSlide.Ns)
+    $targetId = ''
+    if ($null -ne $targetMark) {
+        $targetId = $targetMark.GetAttribute('id')
+    }
+    $imported = $documentSlide.Document.ImportNode($sourceShape, $true)
+    if (-not [string]::IsNullOrWhiteSpace($targetId)) {
+        $importedMark = $imported.SelectSingleNode('p:nvSpPr/p:cNvPr', $documentSlide.Ns)
+        if ($null -ne $importedMark) {
+            $importedMark.SetAttribute('id', $targetId)
+        }
+    }
+    [void]$targetShape.ParentNode.ReplaceChild($imported, $targetShape)
+    $xml = $documentSlide.Document.OuterXml
+    if (-not $xml.StartsWith('<?xml')) {
+        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + $xml
+    }
+    $directory = [System.IO.Path]::GetDirectoryName($outputFull)
+    if (-not [string]::IsNullOrWhiteSpace($directory) -and -not (Test-Path -LiteralPath $directory)) {
+        New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    }
+    Copy-Item -LiteralPath $sourceFull -Destination $outputFull -Force
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::Open($outputFull, [System.IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $entryName = 'ppt/slides/slide1.xml'
+        $entry = $zip.GetEntry($entryName)
+        if ($null -eq $entry) {
+            throw 'Première page absente du fichier de sortie.'
+        }
+        Write-MaqZipText -Zip $zip -EntryName $entryName -Xml $xml
+    }
+    finally {
+        $zip.Dispose()
+    }
+    $page = Add-MaqMasterPageShape -TemplatePath $TemplatePath -OutputPath $outputFull
+    return [pscustomobject]@{
+        Path        = $outputFull
+        PageAdded   = $page.Added
+        PagePresent = $page.Present
+        Replaced    = $page.Replaced
+    }
+}
+
+function Start-MaqGxExport {
+    $template = $script:MaqTemplateBox.Text.Trim().Trim('"')
+    $document = $script:MaqDocBox.Text.Trim().Trim('"')
+    $output = $script:MaqOutputBox.Text.Trim().Trim('"')
+    if ([string]::IsNullOrWhiteSpace($output)) {
+        $output = Get-MaqOutputPath $document
+        $script:MaqOutputBox.Text = $output
+    }
+    try {
+        Add-Journal -Text 'Remplacement de la zone Titre_pr...' -Color ([System.Drawing.Color]::DarkGreen) -Box $script:MaqJournal
+        $written = Export-MaqTitleShape -TemplatePath $template -DocumentPath $document -OutputPath $output
+        if ($written.PageAdded -gt 0) {
+            Add-Journal -Text 'Zone Page ajoutée au masque.' -Color ([System.Drawing.Color]::DarkGreen) -Box $script:MaqJournal
+        }
+        else {
+            Add-Journal -Text 'Zone Page déjà présente sur le masque.' -Color ([System.Drawing.Color]::DarkBlue) -Box $script:MaqJournal
+        }
+        Add-Journal -Text 'Zones Titre et Redacteur remplacées sur le masque.' -Color ([System.Drawing.Color]::DarkGreen) -Box $script:MaqJournal
+        Add-Journal -Text "Fichier écrit : $($written.Path)" -Color ([System.Drawing.Color]::DarkGreen) -Box $script:MaqJournal
     }
     catch {
-        Add-Journal -Text $_.Exception.Message -Color ([System.Drawing.Color]::DarkRed) -Box $script:EvolJournal
+        Add-Journal -Text $_.Exception.Message -Color ([System.Drawing.Color]::DarkRed) -Box $script:MaqJournal
     }
 }
 
@@ -856,15 +1239,15 @@ $tabs.Size = New-Object System.Drawing.Size(924, 684)
 $tabs.Padding = New-Object System.Drawing.Point(12, 6)
 [void]$form.Controls.Add($tabs)
 
-$evolPage = New-Object System.Windows.Forms.TabPage
-$evolPage.Text = 'Evol plan'
-$evolPage.BackColor = [System.Drawing.Color]::White
-$evolPage.UseVisualStyleBackColor = $false
+$maqPage = New-Object System.Windows.Forms.TabPage
+$maqPage.Text = 'Maq-GX'
+$maqPage.BackColor = [System.Drawing.Color]::White
+$maqPage.UseVisualStyleBackColor = $false
 $networkPage = New-Object System.Windows.Forms.TabPage
 $networkPage.Text = 'Fic sur réseau'
 $networkPage.BackColor = [System.Drawing.Color]::White
 $networkPage.UseVisualStyleBackColor = $false
-[void]$tabs.TabPages.Add($evolPage)
+[void]$tabs.TabPages.Add($maqPage)
 [void]$tabs.TabPages.Add($networkPage)
 $script:UiParent = $networkPage
 
@@ -937,66 +1320,83 @@ $script:Journal.BackColor = [System.Drawing.Color]::White
 $script:Journal.Font = New-Object System.Drawing.Font('Consolas', 9)
 [void]$script:UiParent.Controls.Add($script:Journal)
 
-$script:UiParent = $evolPage
-$tabs.SelectedTab = $evolPage
+$script:UiParent = $maqPage
+$tabs.SelectedTab = $maqPage
 
-[void](Add-FieldLabel -Text "Dossier de l'ancien Marché" -X 16 -Y 12)
-$script:EvolOldMarketBox = Add-FieldBox -Text "C:\Users\franc\Projects\__Exemple d'arbo_pour Nono_bleu\Exemple Marche sur serveur\AIDE BUS\ALCIS TOULOUSE 12M 22P GAZ ADAS 202501643SA" -X 16 -Y 32 -Width 780
-$script:EvolOldBrowseButton = New-Object System.Windows.Forms.Button
-$script:EvolOldBrowseButton.Text = 'Parcourir...'
-$script:EvolOldBrowseButton.Location = New-Object System.Drawing.Point(806, 30)
-$script:EvolOldBrowseButton.Size = New-Object System.Drawing.Size(100, 27)
-$script:EvolOldBrowseButton.UseVisualStyleBackColor = $false
-$script:EvolOldBrowseButton.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
-$script:EvolOldBrowseButton.Add_Click({
-    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-    $dialog.Description = "Dossier de l'ancien marché"
-    $dialog.ShowNewFolderButton = $false
+[void](Add-FieldLabel -Text 'Maquette_GX' -X 16 -Y 12)
+$script:MaqTemplateBox = Add-FieldBox -Text 'C:\Users\franc\Projects\__Test\Maquette_GX-FT-.pptx' -X 16 -Y 32 -Width 780
+$script:MaqTemplateBrowse = New-Object System.Windows.Forms.Button
+$script:MaqTemplateBrowse.Text = 'Parcourir...'
+$script:MaqTemplateBrowse.Location = New-Object System.Drawing.Point(806, 30)
+$script:MaqTemplateBrowse.Size = New-Object System.Drawing.Size(100, 27)
+$script:MaqTemplateBrowse.UseVisualStyleBackColor = $false
+$script:MaqTemplateBrowse.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
+$script:MaqTemplateBrowse.Add_Click({
+    $dialog = New-Object System.Windows.Forms.OpenFileDialog
+    $dialog.Filter = 'PowerPoint (*.pptx;*.pptm)|*.pptx;*.pptm'
+    $dialog.FileName = [System.IO.Path]::GetFileName($script:MaqTemplateBox.Text)
     if ($dialog.ShowDialog() -eq 'OK') {
-        $script:EvolOldMarketBox.Text = $dialog.SelectedPath
+        $script:MaqTemplateBox.Text = $dialog.FileName
     }
 })
-[void]$script:UiParent.Controls.Add($script:EvolOldBrowseButton)
+[void]$script:UiParent.Controls.Add($script:MaqTemplateBrowse)
 
-[void](Add-FieldLabel -Text 'Dossier du nouveau Marché' -X 16 -Y 68)
-$script:EvolMarketBox = Add-FieldBox -Text "C:\Users\franc\Projects\__Exemple d'arbo_pour Nono_bleu\Exemple Marche sur serveur\AIDE BUS\ANGERS 12M ADAS 202600463SA" -X 16 -Y 88 -Width 780
-$script:EvolBrowseButton = New-Object System.Windows.Forms.Button
-$script:EvolBrowseButton.Text = 'Parcourir...'
-$script:EvolBrowseButton.Location = New-Object System.Drawing.Point(806, 86)
-$script:EvolBrowseButton.Size = New-Object System.Drawing.Size(100, 27)
-$script:EvolBrowseButton.UseVisualStyleBackColor = $false
-$script:EvolBrowseButton.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
-$script:EvolBrowseButton.Add_Click({
-    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-    $dialog.Description = 'Dossier du nouveau marché'
-    $dialog.ShowNewFolderButton = $false
+[void](Add-FieldLabel -Text 'Doc_PP' -X 16 -Y 68)
+$script:MaqDocBox = Add-FieldBox -Text 'C:\Users\franc\Projects\__Test\P2 FT61322 PORTILLON STANDARD.pptx' -X 16 -Y 88 -Width 780
+$script:MaqDocBrowse = New-Object System.Windows.Forms.Button
+$script:MaqDocBrowse.Text = 'Parcourir...'
+$script:MaqDocBrowse.Location = New-Object System.Drawing.Point(806, 86)
+$script:MaqDocBrowse.Size = New-Object System.Drawing.Size(100, 27)
+$script:MaqDocBrowse.UseVisualStyleBackColor = $false
+$script:MaqDocBrowse.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
+$script:MaqDocBrowse.Add_Click({
+    $dialog = New-Object System.Windows.Forms.OpenFileDialog
+    $dialog.Filter = 'PowerPoint (*.pptx;*.pptm)|*.pptx;*.pptm'
+    $dialog.FileName = [System.IO.Path]::GetFileName($script:MaqDocBox.Text)
     if ($dialog.ShowDialog() -eq 'OK') {
-        $script:EvolMarketBox.Text = $dialog.SelectedPath
+        $script:MaqDocBox.Text = $dialog.FileName
     }
 })
-[void]$script:UiParent.Controls.Add($script:EvolBrowseButton)
+[void]$script:UiParent.Controls.Add($script:MaqDocBrowse)
 
-[void](Add-FieldLabel -Text 'Nom du fichier de constit' -X 16 -Y 124)
-$script:EvolConstitBox = Add-FieldBox -Text 'Exemple de FDC.xlsx' -X 210 -Y 120 -Width 420
-[void](Add-FieldLabel -Text 'à côté de COLONNE C et PLAN ELEC — onglet decomposition_dossier' -X 16 -Y 150)
+[void](Add-FieldLabel -Text 'Fichier de sortie' -X 16 -Y 124)
+$script:MaqOutputBox = Add-FieldBox -Text (Get-MaqOutputPath $script:MaqDocBox.Text) -X 16 -Y 144 -Width 780
+$script:MaqDocBox.Add_TextChanged({
+    $script:MaqOutputBox.Text = Get-MaqOutputPath $script:MaqDocBox.Text
+})
+$script:MaqOutputBrowse = New-Object System.Windows.Forms.Button
+$script:MaqOutputBrowse.Text = 'Parcourir...'
+$script:MaqOutputBrowse.Location = New-Object System.Drawing.Point(806, 142)
+$script:MaqOutputBrowse.Size = New-Object System.Drawing.Size(100, 27)
+$script:MaqOutputBrowse.UseVisualStyleBackColor = $false
+$script:MaqOutputBrowse.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
+$script:MaqOutputBrowse.Add_Click({
+    $dialog = New-Object System.Windows.Forms.SaveFileDialog
+    $dialog.Filter = 'PowerPoint (*.pptx)|*.pptx|PowerPoint macro (*.pptm)|*.pptm'
+    $dialog.FileName = [System.IO.Path]::GetFileName($script:MaqOutputBox.Text)
+    if ($dialog.ShowDialog() -eq 'OK') {
+        $script:MaqOutputBox.Text = $dialog.FileName
+    }
+})
+[void]$script:UiParent.Controls.Add($script:MaqOutputBrowse)
 
-$script:EvolRunButton = New-Object System.Windows.Forms.Button
-$script:EvolRunButton.Text = 'Générer sortie.xlsx'
-$script:EvolRunButton.Location = New-Object System.Drawing.Point(16, 178)
-$script:EvolRunButton.Size = New-Object System.Drawing.Size(890, 32)
-$script:EvolRunButton.UseVisualStyleBackColor = $false
-$script:EvolRunButton.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
-$script:EvolRunButton.Add_Click({ Start-EvolPlanExport })
-[void]$script:UiParent.Controls.Add($script:EvolRunButton)
+$script:MaqRunButton = New-Object System.Windows.Forms.Button
+$script:MaqRunButton.Text = 'Lancer le traitement'
+$script:MaqRunButton.Location = New-Object System.Drawing.Point(16, 184)
+$script:MaqRunButton.Size = New-Object System.Drawing.Size(890, 32)
+$script:MaqRunButton.UseVisualStyleBackColor = $false
+$script:MaqRunButton.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
+$script:MaqRunButton.Add_Click({ Start-MaqGxExport })
+[void]$script:UiParent.Controls.Add($script:MaqRunButton)
 
-[void](Add-FieldLabel -Text 'Journal' -X 16 -Y 220)
-$script:EvolJournal = New-Object System.Windows.Forms.RichTextBox
-$script:EvolJournal.ReadOnly = $true
-$script:EvolJournal.Location = New-Object System.Drawing.Point(16, 242)
-$script:EvolJournal.Size = New-Object System.Drawing.Size(890, 360)
-$script:EvolJournal.BackColor = [System.Drawing.Color]::White
-$script:EvolJournal.Font = New-Object System.Drawing.Font('Consolas', 9)
-[void]$script:UiParent.Controls.Add($script:EvolJournal)
+[void](Add-FieldLabel -Text 'Journal' -X 16 -Y 226)
+$script:MaqJournal = New-Object System.Windows.Forms.RichTextBox
+$script:MaqJournal.ReadOnly = $true
+$script:MaqJournal.Location = New-Object System.Drawing.Point(16, 248)
+$script:MaqJournal.Size = New-Object System.Drawing.Size(890, 354)
+$script:MaqJournal.BackColor = [System.Drawing.Color]::White
+$script:MaqJournal.Font = New-Object System.Drawing.Font('Consolas', 9)
+[void]$script:UiParent.Controls.Add($script:MaqJournal)
 
 $form.Add_Shown({
     $form.BeginInvoke([action]{
