@@ -996,6 +996,92 @@ function ConvertTo-OpenXmlText {
     return $escaped
 }
 
+function Test-ExportHyperlinkFormula {
+    param([AllowNull()][string]$Value)
+
+    if ([string]::IsNullOrEmpty($Value)) {
+        return $false
+    }
+    return $Value -match '^=\s*(?:HYPERLINK|LIEN_HYPERTEXTE)\s*\('
+}
+
+# Formule stockee dans le fichier : nom anglais HYPERLINK et separateur virgule.
+# Excel l'affiche ensuite dans la langue de l'utilisateur (LIEN_HYPERTEXTE et point-virgule en francais).
+function ConvertTo-OpenXmlHyperlinkFormulaBody {
+    param([Parameter(Mandatory = $true)][string]$Value)
+
+    $text = $Value.Trim()
+    if ($text.StartsWith('=')) {
+        $text = $text.Substring(1).TrimStart()
+    }
+    $open = $text.IndexOf('(')
+    if ($open -lt 0) {
+        return $text
+    }
+    $builder = New-Object System.Text.StringBuilder
+    [void]$builder.Append('HYPERLINK')
+    $inQuote = $false
+    for ($index = $open; $index -lt $text.Length; $index++) {
+        $char = $text[$index]
+        if ($char -eq '"') {
+            [void]$builder.Append($char)
+            if ($inQuote -and ($index + 1) -lt $text.Length -and $text[$index + 1] -eq '"') {
+                [void]$builder.Append('"')
+                $index++
+            }
+            else {
+                $inQuote = -not $inQuote
+            }
+            continue
+        }
+        if (-not $inQuote -and $char -eq ';') {
+            [void]$builder.Append(',')
+            continue
+        }
+        [void]$builder.Append($char)
+    }
+    return $builder.ToString()
+}
+
+function Get-HyperlinkCachedText {
+    param([AllowNull()][string]$FormulaBody)
+
+    if ([string]::IsNullOrEmpty($FormulaBody)) {
+        return ''
+    }
+    $quotes = New-Object System.Collections.Generic.List[string]
+    $index = 0
+    while ($index -lt $FormulaBody.Length) {
+        if ($FormulaBody[$index] -ne '"') {
+            $index++
+            continue
+        }
+        $index++
+        $builder = New-Object System.Text.StringBuilder
+        while ($index -lt $FormulaBody.Length) {
+            if ($FormulaBody[$index] -eq '"') {
+                if (($index + 1) -lt $FormulaBody.Length -and $FormulaBody[$index + 1] -eq '"') {
+                    [void]$builder.Append('"')
+                    $index += 2
+                    continue
+                }
+                break
+            }
+            [void]$builder.Append($FormulaBody[$index])
+            $index++
+        }
+        $index++
+        [void]$quotes.Add($builder.ToString())
+    }
+    if ($quotes.Count -ge 2 -and -not [string]::IsNullOrEmpty($quotes[1])) {
+        return $quotes[1]
+    }
+    if ($quotes.Count -ge 1 -and -not [string]::IsNullOrEmpty($quotes[0])) {
+        return $quotes[0]
+    }
+    return $FormulaBody
+}
+
 function Read-ZipEntryText {
     param(
         $Zip,
@@ -1153,7 +1239,17 @@ function New-ExportSheetXml {
                 continue
             }
             $cellRef = (ConvertTo-ExcelColumnName -Index ($column + 1)) + $rowNumber
-            if (Test-EvolPlanNumberText -Value $value) {
+            if (Test-ExportHyperlinkFormula -Value $value) {
+                $formulaBody = ConvertTo-OpenXmlHyperlinkFormulaBody -Value $value
+                [void]$sheet.Append('<c r="')
+                [void]$sheet.Append($cellRef)
+                [void]$sheet.Append('" t="str"><f>')
+                [void]$sheet.Append((ConvertTo-OpenXmlText -Value $formulaBody))
+                [void]$sheet.Append('</f><v>')
+                [void]$sheet.Append((ConvertTo-OpenXmlText -Value (Get-HyperlinkCachedText -FormulaBody $formulaBody)))
+                [void]$sheet.Append('</v></c>')
+            }
+            elseif (Test-EvolPlanNumberText -Value $value) {
                 [void]$sheet.Append('<c r="')
                 [void]$sheet.Append($cellRef)
                 [void]$sheet.Append('"><v>')
