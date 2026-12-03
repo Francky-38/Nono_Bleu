@@ -24,6 +24,9 @@ Assert-Metadata -OutputPath 'C:\temp\__PASSERELLE Via double.pptx' -ExpectedTitr
 Assert-Metadata -OutputPath 'C:\temp\PASSERELLE.pptx' -ExpectedTitre '' -ExpectedSection 'PASSERELLE'
 Assert-Metadata -OutputPath 'C:\temp\PASSERELLE Mon texte.pptx' -ExpectedTitre 'Mon texte' -ExpectedSection 'PASSERELLE'
 Assert-Metadata -OutputPath 'C:\temp\_PASSERELLE Encore.pptx' -ExpectedTitre 'Encore' -ExpectedSection 'PASSERELLE'
+Assert-Metadata -OutputPath 'C:\temp\CFA.pptx' -ExpectedTitre '' -ExpectedSection 'CFA'
+Assert-Metadata -OutputPath 'C:\temp\CFA FT123 Mon texte.pptx' -ExpectedTitre 'FT123 Mon texte' -ExpectedSection 'CFA'
+Assert-Metadata -OutputPath 'C:\temp\_CFA Autre.pptx' -ExpectedTitre 'Autre' -ExpectedSection 'CFA'
 
 try {
     Get-PptxOutputFileNameMetadata -OutputPath 'C:\temp\compile.pptx' | Out-Null

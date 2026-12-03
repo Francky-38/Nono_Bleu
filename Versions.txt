@@ -310,3 +310,7 @@ V308 - Plani : pas de copie vers Plani_prod quand Maj_Plani tourne dans Plani_pr
 V309 - Plani : Maj_Plani.ps1 sans interface (console) et nouvelle interface Maj_Plani_IHM.ps1
 V310 - Plani : copie vers Plani_prod deplacee dans Maj_Plani_IHM.ps1, avec Maj_Plani.ps1 en plus
 V311 - Plani : creation des dossiers manquants dans Plani_prod avant la copie
+V312 - Plani : colonne J ecoules apres la date de la demande dans le detail des problemes
+V313 - Maj_maquette : zones GX reperees par leur nom (volet Selection), titre en secours
+V314 - Test : onglet Maq-GX, zones reperees par leur nom (volet Selection), titre en secours
+V315 - Maj_maquette : noms de fichiers CFA acceptes (section CFA), comme PASSERELLE

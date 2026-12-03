@@ -626,17 +626,20 @@ function Get-MaqPackageEntries {
 
 function Find-MaqTitledShape {
     param($Document, $Ns, [string]$Title)
-    foreach ($path in @('//p:sp', '//p:pic', '//p:cxnSp', '//p:grpSp')) {
-        $shapes = $Document.SelectNodes($path, $Ns)
-        if ($null -eq $shapes) { continue }
-        foreach ($shape in $shapes) {
-            $mark = $null
-            foreach ($relative in @('p:nvSpPr/p:cNvPr', 'p:nvPicPr/p:cNvPr', 'p:nvCxnSpPr/p:cNvPr', 'p:nvGrpSpPr/p:cNvPr')) {
-                $mark = $shape.SelectSingleNode($relative, $Ns)
-                if ($null -ne $mark) { break }
-            }
-            if ($null -ne $mark -and $mark.GetAttribute('title') -eq $Title) {
-                return $shape
+    # Repere par le nom de l'element (volet Selection de PowerPoint), puis par le titre (texte de remplacement) a defaut.
+    foreach ($attributeName in @('name', 'title')) {
+        foreach ($path in @('//p:sp', '//p:pic', '//p:cxnSp', '//p:grpSp')) {
+            $shapes = $Document.SelectNodes($path, $Ns)
+            if ($null -eq $shapes) { continue }
+            foreach ($shape in $shapes) {
+                $mark = $null
+                foreach ($relative in @('p:nvSpPr/p:cNvPr', 'p:nvPicPr/p:cNvPr', 'p:nvCxnSpPr/p:cNvPr', 'p:nvGrpSpPr/p:cNvPr')) {
+                    $mark = $shape.SelectSingleNode($relative, $Ns)
+                    if ($null -ne $mark) { break }
+                }
+                if ($null -ne $mark -and $mark.GetAttribute($attributeName) -eq $Title) {
+                    return $shape
+                }
             }
         }
     }
@@ -861,15 +864,10 @@ function Export-MaqTitleShape {
         throw 'Le fichier de sortie doit être différent de Doc_PP.'
     }
     $templateSlide = Get-MaqSlideDocument -Xml (Read-MaqSlideXml -Path $TemplatePath)
-    $sourceShape = $null
+    $sourceShape = Find-MaqTitledShape -Document $templateSlide.Document -Ns $templateSlide.Ns -Title $Title
     $sourceBox = $null
-    foreach ($shape in @($templateSlide.Document.SelectNodes('//p:sp', $templateSlide.Ns))) {
-        $mark = $shape.SelectSingleNode('p:nvSpPr/p:cNvPr', $templateSlide.Ns)
-        if ($null -eq $mark) { continue }
-        if ($mark.GetAttribute('title') -ne $Title) { continue }
-        $sourceShape = $shape
-        $sourceBox = Get-MaqShapeBox -Shape $shape -Ns $templateSlide.Ns
-        break
+    if ($null -ne $sourceShape) {
+        $sourceBox = Get-MaqShapeBox -Shape $sourceShape -Ns $templateSlide.Ns
     }
     if ($null -eq $sourceShape -or $null -eq $sourceBox) {
         throw "Zone de texte '$Title' introuvable sur la première page de Maquette_GX."

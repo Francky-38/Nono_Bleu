@@ -696,6 +696,22 @@ function Get-PptxOutputFileNameMetadata {
         }
     }
 
+    if ($baseName -match '^CFA$') {
+        return [PSCustomObject]@{
+            Titre         = ''
+            Section       = 'CFA'
+            ApplyToMaster = $true
+        }
+    }
+
+    if ($baseName -match '^CFA (.+)$') {
+        return [PSCustomObject]@{
+            Titre         = $Matches[1].Trim()
+            Section       = 'CFA'
+            ApplyToMaster = $true
+        }
+    }
+
     if ($AllowAnyName) {
         return [PSCustomObject]@{
             Titre         = ''
@@ -710,6 +726,8 @@ Formats attendus :
   P<numéro> <texte>          (ex. P1 Mon titre, _P2 Mon titre, __P3 Mon titre)
   PASSERELLE                 (section = PASSERELLE, titre vide)
   PASSERELLE <texte>         (ex. PASSERELLE Mon titre)
+  CFA                        (section = CFA, titre vide)
+  CFA <texte>                (ex. CFA Mon titre)
 "@
 }
 
@@ -2349,17 +2367,20 @@ function Test-PptxDrawingZone {
 function Find-PptxDrawingTitledShape {
     param($Document, $Ns, [string]$Title)
 
-    foreach ($path in @('//p:sp', '//p:pic', '//p:cxnSp', '//p:grpSp')) {
-        $shapes = $Document.SelectNodes($path, $Ns)
-        if ($null -eq $shapes) { continue }
-        foreach ($shape in $shapes) {
-            $mark = $null
-            foreach ($relative in @('p:nvSpPr/p:cNvPr', 'p:nvPicPr/p:cNvPr', 'p:nvCxnSpPr/p:cNvPr', 'p:nvGrpSpPr/p:cNvPr')) {
-                $mark = $shape.SelectSingleNode($relative, $Ns)
-                if ($null -ne $mark) { break }
-            }
-            if ($null -ne $mark -and $mark.GetAttribute('title') -eq $Title) {
-                return $shape
+    # Repere par le nom de l'element (volet Selection de PowerPoint), puis par le titre (texte de remplacement) a defaut.
+    foreach ($attributeName in @('name', 'title')) {
+        foreach ($path in @('//p:sp', '//p:pic', '//p:cxnSp', '//p:grpSp')) {
+            $shapes = $Document.SelectNodes($path, $Ns)
+            if ($null -eq $shapes) { continue }
+            foreach ($shape in $shapes) {
+                $mark = $null
+                foreach ($relative in @('p:nvSpPr/p:cNvPr', 'p:nvPicPr/p:cNvPr', 'p:nvCxnSpPr/p:cNvPr', 'p:nvGrpSpPr/p:cNvPr')) {
+                    $mark = $shape.SelectSingleNode($relative, $Ns)
+                    if ($null -ne $mark) { break }
+                }
+                if ($null -ne $mark -and $mark.GetAttribute($attributeName) -eq $Title) {
+                    return $shape
+                }
             }
         }
     }

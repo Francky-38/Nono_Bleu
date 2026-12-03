@@ -2493,6 +2493,7 @@ td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
 .rapport table.liaison td.demandeur { width: 14%; white-space: nowrap; }
 .rapport table.liaison td.responsable { width: 12%; white-space: nowrap; }
 .rapport table.liaison td.date { width: 12%; white-space: nowrap; }
+.rapport table.liaison td.ecoules { width: 7%; }
 .rapport table.liaison tr.sans-solution td { color: #e57373; }
 #ligne-PILOT .wrap.pilot { width: 100%; }
 #ligne-PILOT .rapport { width: 100%; }
@@ -2548,6 +2549,18 @@ $($panels.ToString())
         calerGrille(grille);
       }
     }
+  }
+  function joursEcoules(texte) {
+    var bits = String(texte || '').replace(/^\s+|\s+$/g, '').split('/');
+    if (bits.length !== 3) return '';
+    var jj = parseInt(bits[0], 10);
+    var mm = parseInt(bits[1], 10);
+    var aa = parseInt(bits[2], 10);
+    if (isNaN(jj) || isNaN(mm) || isNaN(aa)) return '';
+    var now = new Date();
+    var aujourdhui = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    var demande = Date.UTC(aa, mm - 1, jj);
+    return String(Math.round((aujourdhui - demande) / 86400000));
   }
   function dateDuJour() {
     var now = new Date();
@@ -2724,7 +2737,7 @@ $($panels.ToString())
     table.className = 'liaison';
     var head = document.createElement('thead');
     var headRow = document.createElement('tr');
-    ['Date de la demande', 'Demandeur', 'Problème', 'Responsable', 'Date de résolution', 'Solution'].forEach(function (label) {
+    ['Date de la demande', 'J écoulés', 'Demandeur', 'Problème', 'Responsable', 'Date de résolution', 'Solution'].forEach(function (label) {
       var th = document.createElement('th');
       th.textContent = label;
       headRow.appendChild(th);
@@ -2740,6 +2753,9 @@ $($panels.ToString())
       var dateDemandeCell = document.createElement('td');
       dateDemandeCell.className = 'date';
       dateDemandeCell.textContent = lignes[r].dateDemande || '';
+      var joursCell = document.createElement('td');
+      joursCell.className = 'date ecoules';
+      joursCell.textContent = joursEcoules(lignes[r].dateDemande);
       var demandeurCell = document.createElement('td');
       demandeurCell.className = 'demandeur';
       demandeurCell.textContent = lignes[r].demandeur || '';
@@ -2754,6 +2770,7 @@ $($panels.ToString())
       var solutionCell = document.createElement('td');
       solutionCell.textContent = solution;
       tr.appendChild(dateDemandeCell);
+      tr.appendChild(joursCell);
       tr.appendChild(demandeurCell);
       tr.appendChild(problemeCell);
       tr.appendChild(responsableCell);

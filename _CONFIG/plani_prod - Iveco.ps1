@@ -8,10 +8,10 @@
 # LiaisonPath : classeur des points Q & A. Colonne B = commande, I = probleme, R = solution.
 
 $Config = @{
-    OutputPath = 'X:\PUBLIC\PUBLIC\FGI\Plani_prod.html'
+    OutputPath = 'X:\PUBLIC\FAB\AIDE_BUS\ZZZ PREPA DU W\Plani_prod.html'
     TractionDir = 'X:\PUBLIC\FAB\MEC_ANNY'
-    PlaniProdDir = 'X:\PUBLIC\PUBLIC\FGI\Plani_prod'
-	LiaisonPath = 'https://ivecogroup.sharepoint.com/sites/TableaudeliaisonEPMBEHS2/Shared Documents/EPM_BE/Tableau de liaison EPM & BE HS.xlsm'
+    PlaniProdDir = 'X:\PUBLIC\FAB\AIDE_BUS\ZZZ PREPA DU W\Plani_prod'
+                LiaisonPath = 'https://ivecogroup.sharepoint.com/sites/TableaudeliaisonEPMBEHS2/Shared Documents/EPM_BE/Tableau de liaison EPM & BE HS.xlsm'
 }
-
+ 
 $Config

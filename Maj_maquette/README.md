@@ -71,6 +71,8 @@ Le nom du fichier (sans `.pptx`) alimente les champs du masque :
 | `P1 Mon titre`, `_P2 Mon titre` ou `__P3 Mon titre` | texte après le numéro | `Poste 1`, `Poste 2`, etc. |
 | `PASSERELLE` | *(vide)* | `PASSERELLE` |
 | `PASSERELLE Mon texte` | `Mon texte` | `PASSERELLE` |
+| `CFA` | *(vide)* | `CFA` |
+| `CFA Mon texte` | `Mon texte` | `CFA` |
 
 ## Fonctionnement
 
