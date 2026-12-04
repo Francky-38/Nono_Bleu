@@ -1318,6 +1318,7 @@ function Get-PlaniPositionViRows {
         $yesterday = $Today.Date.AddDays(-1)
         $demain = $Today.Date.AddDays(1)
         $apresDemain = $Today.Date.AddDays(2)
+        $troisJours = $Today.Date.AddDays(3)
         foreach ($cell in $rowNode.SelectNodes('m:c', $ns)) {
             $column = Get-PlaniColumnIndex -CellRef ([string]$cell.GetAttribute('r'))
             if ($column -lt 1 -or $column -gt 16) {
@@ -1344,7 +1345,7 @@ function Get-PlaniPositionViRows {
                 $asDate = ConvertTo-PlaniExcelDate -NumberText $raw
                 if ($null -ne $asDate) {
                     $text = $asDate.ToString('yyyy-MM-dd HH:mm')
-                    if ($asDate.Date -eq $Today.Date -or $asDate.Date -eq $yesterday -or $asDate.Date -eq $demain -or $asDate.Date -eq $apresDemain) {
+                    if ($asDate.Date -eq $Today.Date -or $asDate.Date -eq $yesterday -or $asDate.Date -eq $demain -or $asDate.Date -eq $apresDemain -or $asDate.Date -eq $troisJours) {
                         $matchedDay = $true
                     }
                 }
@@ -1553,7 +1554,7 @@ function Resolve-PlaniHeure {
     }
     $veille = $parsed.Date -eq $Day.Date.AddDays(-1)
     $jour = $parsed.Date -eq $Day.Date
-    $suivant = $parsed.Date -eq $Day.Date.AddDays(1) -or $parsed.Date -eq $Day.Date.AddDays(2)
+    $suivant = $parsed.Date -eq $Day.Date.AddDays(1) -or $parsed.Date -eq $Day.Date.AddDays(2) -or $parsed.Date -eq $Day.Date.AddDays(3)
     if (-not $veille -and -not $jour -and -not $suivant) {
         return $null
     }
@@ -2146,7 +2147,7 @@ function New-PlaniLigneTable {
         [void]$body.Append('</tr>')
     }
     if ($body.Length -eq 0) {
-        [void]$body.Append('<tr><td colspan="18">Aucune commande pour la veille, le jour ou les deux jours suivants.</td></tr>')
+        [void]$body.Append('<tr><td colspan="18">Aucune commande pour la veille, le jour ou les trois jours suivants.</td></tr>')
     }
 
     $rapportJson = '{}'
@@ -2385,25 +2386,24 @@ function New-PlaniProdHtml {
         $title = $title.Substring(0, 1).ToUpper() + $title.Substring(1)
     }
 
-    $active = ''
-    $firstSuffix = ''
-    foreach ($ligne in $Lignes) {
-        if ([string]::IsNullOrWhiteSpace($firstSuffix)) {
-            $firstSuffix = [string]$ligne.Suffix
-        }
-        if ($ligne.Ready -and [string]::IsNullOrWhiteSpace($active)) {
-            $active = [string]$ligne.Suffix
-        }
-    }
-    if ([string]::IsNullOrWhiteSpace($active)) {
-        $active = $firstSuffix
-    }
+    # Ordre des onglets : Pilot, puis EL0, NG0 et EG0 (les autres lignes ensuite).
+    $ordreLignes = @('EL0', 'NG0', 'EG0')
+    $lignesOrdonnees = @($Lignes | Sort-Object -Property @{ Expression = {
+        $position = [array]::IndexOf($ordreLignes, ([string]$_.Suffix).ToUpperInvariant())
+        if ($position -lt 0) { $position = $ordreLignes.Count }
+        $position
+    } })
+    $active = 'PILOT'
     $liaisonJson = ConvertTo-PlaniLiaisonJson $LiaisonItems
     $suiviJson = ConvertTo-PlaniResumeJson $Resumes
 
     $tabs = New-Object System.Text.StringBuilder
     $panels = New-Object System.Text.StringBuilder
-    foreach ($ligne in $Lignes) {
+    [void]$tabs.Append('<button type="button" class="tab on" role="tab" data-ligne="PILOT" aria-selected="true">Pilot</button>')
+    [void]$panels.Append('<section id="ligne-PILOT" class="panel on" role="tabpanel">')
+    [void]$panels.Append((New-PlaniPilotPanel -Rows $PilotRows -Day $Day))
+    [void]$panels.Append('</section>')
+    foreach ($ligne in $lignesOrdonnees) {
         $suffix = [string]$ligne.Suffix
         $on = ($suffix -eq $active)
         $tabClass = 'tab'
@@ -2424,10 +2424,6 @@ function New-PlaniProdHtml {
         }
         [void]$panels.Append('</section>')
     }
-    [void]$tabs.Append('<button type="button" class="tab" role="tab" data-ligne="PILOT" aria-selected="false">Pilot</button>')
-    [void]$panels.Append('<section id="ligne-PILOT" class="panel" role="tabpanel">')
-    [void]$panels.Append((New-PlaniPilotPanel -Rows $PilotRows -Day $Day))
-    [void]$panels.Append('</section>')
 
     $html = @"
 <!DOCTYPE html>
@@ -3776,7 +3772,7 @@ function Invoke-PlaniMaj {
             $tractionCsv = Join-Path $dataDir $source.CsvName
             Export-PlaniTractionCsv -CsvPath $tractionCsv -Rows $rows
             $kept = [Math]::Max(0, @($rows).Count - 1)
-            Write-PlaniLog -Text ('  ' + $source.CsvName + ' : ' + $kept + ' ligne(s), veille, jour et 2 jours suivants') -ColorName 'Green'
+            Write-PlaniLog -Text ('  ' + $source.CsvName + ' : ' + $kept + ' ligne(s), veille, jour et 3 jours suivants') -ColorName 'Green'
             $rowsBySuffix[$source.Suffix] = $rows
         }
         $lignes = New-Object System.Collections.Generic.List[object]

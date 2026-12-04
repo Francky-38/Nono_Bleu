@@ -180,14 +180,6 @@ function Get-NonoToolEntries {
             Arguments   = @()
         }
         [PSCustomObject]@{
-            Title       = 'Compare Ref SOP - EG'
-            Group       = 'DataDoc'
-            Tab         = 'EG'
-            Enabled     = $true
-            ScriptPath  = (Join-Path $datadoc 'Compare-ReferencesExcel.ps1')
-            Arguments   = @('-ConfigPath', $configServeur)
-        }
-        [PSCustomObject]@{
             Title       = 'Search LiveText - EG'
             Group       = 'DataDoc'
             Tab         = 'EG'
@@ -204,14 +196,6 @@ function Get-NonoToolEntries {
             Arguments   = @('-ConfigPath', $configServeur)
         }
         [PSCustomObject]@{
-            Title       = 'Compare Ref SOP - NG'
-            Group       = 'DataDoc'
-            Tab         = 'NG'
-            Enabled     = $true
-            ScriptPath  = (Join-Path $datadoc 'Compare-ReferencesExcel.ps1')
-            Arguments   = @('-ConfigPath', $configNg)
-        }
-        [PSCustomObject]@{
             Title       = 'Search LiveText - NG'
             Group       = 'DataDoc'
             Tab         = 'NG'
@@ -226,14 +210,6 @@ function Get-NonoToolEntries {
             Enabled     = $true
             ScriptPath  = (Join-Path $datadoc 'SearchGui-References.ps1')
             Arguments   = @('-ConfigPath', $configNg)
-        }
-        [PSCustomObject]@{
-            Title       = 'Compare Ref SOP - Local'
-            Group       = 'DataDoc'
-            Tab         = 'Local'
-            Enabled     = $true
-            ScriptPath  = (Join-Path $datadoc 'Compare-ReferencesExcel.ps1')
-            Arguments   = @('-ConfigPath', $configLocale)
         }
         [PSCustomObject]@{
             Title       = 'Search LiveText - Local'

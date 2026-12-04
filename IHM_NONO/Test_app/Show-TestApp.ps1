@@ -1247,6 +1247,74 @@ $networkPage.BackColor = [System.Drawing.Color]::White
 $networkPage.UseVisualStyleBackColor = $false
 [void]$tabs.TabPages.Add($maqPage)
 [void]$tabs.TabPages.Add($networkPage)
+function Get-CompareRefFormColor {
+    param([string]$ConfigPath, [System.Drawing.Color]$Fallback)
+    if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) { return $Fallback }
+    try {
+        $loaded = & { param($path) . $path } $ConfigPath
+        if ($loaded -is [hashtable] -and $loaded.ContainsKey('FormBackColor')) {
+            $color = [System.Drawing.Color]::FromName([string]$loaded.FormBackColor)
+            if ($color.A -gt 0) { return $color }
+        }
+    }
+    catch {
+    }
+    return $Fallback
+}
+
+function Start-CompareRefSop {
+    param([string]$ConfigPath)
+    $scriptPath = Join-Path $script:NonoRoot 'Recherche_ref-SOP\DataDoc\Scripts\Compare-ReferencesExcel.ps1'
+    if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+        [System.Windows.Forms.MessageBox]::Show("Script introuvable :`n$scriptPath", 'Compare Ref SOP', 'OK', 'Warning') | Out-Null
+        return
+    }
+    try {
+        $argumentString = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -ConfigPath "{1}"' -f $scriptPath, $ConfigPath
+        Start-Process -FilePath 'powershell.exe' -WorkingDirectory (Split-Path -Parent $scriptPath) `
+            -WindowStyle Hidden -ArgumentList $argumentString | Out-Null
+    }
+    catch {
+        [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Compare Ref SOP', 'OK', 'Error') | Out-Null
+    }
+}
+
+$compareRefPage = New-Object System.Windows.Forms.TabPage
+$compareRefPage.Text = 'Compare Ref SOP'
+$compareRefPage.BackColor = [System.Drawing.Color]::White
+$compareRefPage.UseVisualStyleBackColor = $false
+[void]$tabs.TabPages.Add($compareRefPage)
+
+$compareRefTabs = New-Object System.Windows.Forms.TabControl
+$compareRefTabs.Location = New-Object System.Drawing.Point(16, 16)
+$compareRefTabs.Size = New-Object System.Drawing.Size(400, 120)
+$compareRefTabs.Padding = New-Object System.Drawing.Point(12, 4)
+[void]$compareRefPage.Controls.Add($compareRefTabs)
+
+$compareRefConfigRoot = Join-Path $script:NonoRoot '_CONFIG'
+$compareRefDefinitions = @(
+    @{ Tab = 'EG';    Config = 'datadoc_EG.ps1' },
+    @{ Tab = 'NG';    Config = 'datadoc_NG.ps1' },
+    @{ Tab = 'Local'; Config = 'datadoc_L.ps1' }
+)
+foreach ($definition in $compareRefDefinitions) {
+    $configPath = Join-Path $compareRefConfigRoot ([string]$definition.Config)
+    $subPage = New-Object System.Windows.Forms.TabPage
+    $subPage.Text = [string]$definition.Tab
+    $subPage.BackColor = (Get-CompareRefFormColor -ConfigPath $configPath -Fallback ([System.Drawing.Color]::White))
+    $subPage.UseVisualStyleBackColor = $false
+
+    $compareButton = New-Object System.Windows.Forms.Button
+    $compareButton.Text = 'Compare Ref SOP - ' + [string]$definition.Tab
+    $compareButton.Location = New-Object System.Drawing.Point(12, 14)
+    $compareButton.Size = New-Object System.Drawing.Size(250, 30)
+    $compareButton.UseVisualStyleBackColor = $false
+    $compareButton.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
+    $compareButton.Tag = $configPath
+    $compareButton.Add_Click({ param($sender, $e) Start-CompareRefSop -ConfigPath ([string]$sender.Tag) })
+    [void]$subPage.Controls.Add($compareButton)
+    [void]$compareRefTabs.TabPages.Add($subPage)
+}
 $script:UiParent = $networkPage
 
 [void](Add-FieldLabel -Text 'Fichier 1 — pilotage, suiveur de marché' -X 16 -Y 12)
@@ -1403,6 +1471,9 @@ $form.Add_Shown({
     }) | Out-Null
 })
 $form.Add_FormClosing({
+    # La lecture Excel en arriere-plan peut etre bloquee dans un appel COM (SharePoint) :
+    # la fenetre disparait tout de suite, l'arret propre se poursuit ensuite.
+    $form.Hide()
     Stop-ExcelRead
 })
 [void]$form.ShowDialog()
