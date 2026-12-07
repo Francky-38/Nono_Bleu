@@ -1275,6 +1275,71 @@ function ConvertTo-PlaniExcelDate {
     return [datetime]::FromOADate($number)
 }
 
+function Get-PlaniTractionDateWindow {
+    # Dates retenues : la date du jour (si presente), les deux premieres dates suivantes
+    # et la premiere date precedente (si elle existe), parmi les dates reellement presentes.
+    param(
+        [AllowNull()][datetime[]]$Dates,
+        [datetime]$Today = ([datetime]::Today)
+    )
+    $day = $Today.Date
+    $distinct = @(@($Dates) | Where-Object { $null -ne $_ } | ForEach-Object { $_.Date } | Sort-Object -Unique)
+    $window = New-Object System.Collections.Generic.List[datetime]
+    $before = @($distinct | Where-Object { $_ -lt $day })
+    if ($before.Count -gt 0) {
+        [void]$window.Add([datetime]$before[$before.Count - 1])
+    }
+    if ($distinct -contains $day) {
+        [void]$window.Add($day)
+    }
+    $after = @($distinct | Where-Object { $_ -gt $day })
+    for ($i = 0; $i -lt [Math]::Min(2, $after.Count); $i++) {
+        [void]$window.Add([datetime]$after[$i])
+    }
+    return @($window.ToArray())
+}
+
+function ConvertFrom-PlaniCellDate {
+    param([AllowNull()][string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) {
+        return $null
+    }
+    $parsed = [datetime]::MinValue
+    $formats = @('yyyy-MM-dd HH:mm', 'yyyy-MM-dd HH:mm:ss', 'dd/MM/yyyy HH:mm', 'dd/MM/yyyy HH:mm:ss')
+    $parsedOk = [datetime]::TryParseExact($Text, $formats, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$parsed)
+    if (-not $parsedOk) {
+        $fr = [cultureinfo]::GetCultureInfo('fr-FR')
+        $parsedOk = [datetime]::TryParse($Text, $fr, [System.Globalization.DateTimeStyles]::None, [ref]$parsed)
+    }
+    if (-not $parsedOk) {
+        return $null
+    }
+    return $parsed
+}
+
+function Get-PlaniTractionRowsDates {
+    # Fenetre de dates deduite des lignes deja retenues (en-tete en premiere ligne).
+    param(
+        $Rows,
+        [datetime]$Day = ([datetime]::Today)
+    )
+    $all = New-Object System.Collections.Generic.List[datetime]
+    $index = 0
+    foreach ($row in @($Rows)) {
+        if ($index -gt 0) {
+            $cells = @($row)
+            for ($c = 3; $c -lt [Math]::Min(16, $cells.Count); $c++) {
+                $parsed = ConvertFrom-PlaniCellDate -Text ([string]$cells[$c])
+                if ($null -ne $parsed) {
+                    [void]$all.Add($parsed.Date)
+                }
+            }
+        }
+        $index++
+    }
+    return @(Get-PlaniTractionDateWindow -Dates $all.ToArray() -Today $Day)
+}
+
 function Get-PlaniPositionViRows {
     param(
         [Parameter(Mandatory = $true)][string]$WorkbookPath,
@@ -1311,14 +1376,12 @@ function Get-PlaniPositionViRows {
     $ns = New-Object System.Xml.XmlNamespaceManager($doc.NameTable)
     $ns.AddNamespace('m', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main')
     $table = New-Object System.Collections.Generic.List[object]
+    $candidates = New-Object System.Collections.Generic.List[object]
+    $allDates = New-Object System.Collections.Generic.List[datetime]
     $isHeader = $true
     foreach ($rowNode in $doc.SelectNodes('//m:sheetData/m:row', $ns)) {
         $cells = New-Object string[] 16
-        $matchedDay = $false
-        $yesterday = $Today.Date.AddDays(-1)
-        $demain = $Today.Date.AddDays(1)
-        $apresDemain = $Today.Date.AddDays(2)
-        $troisJours = $Today.Date.AddDays(3)
+        $rowDates = New-Object System.Collections.Generic.List[datetime]
         foreach ($cell in $rowNode.SelectNodes('m:c', $ns)) {
             $column = Get-PlaniColumnIndex -CellRef ([string]$cell.GetAttribute('r'))
             if ($column -lt 1 -or $column -gt 16) {
@@ -1345,9 +1408,8 @@ function Get-PlaniPositionViRows {
                 $asDate = ConvertTo-PlaniExcelDate -NumberText $raw
                 if ($null -ne $asDate) {
                     $text = $asDate.ToString('yyyy-MM-dd HH:mm')
-                    if ($asDate.Date -eq $Today.Date -or $asDate.Date -eq $yesterday -or $asDate.Date -eq $demain -or $asDate.Date -eq $apresDemain -or $asDate.Date -eq $troisJours) {
-                        $matchedDay = $true
-                    }
+                    [void]$rowDates.Add($asDate.Date)
+                    [void]$allDates.Add($asDate.Date)
                 }
             }
             $cells[$column - 1] = $text
@@ -1363,8 +1425,22 @@ function Get-PlaniPositionViRows {
             continue
         }
         $hasValue = @($cells | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count -gt 0
-        if ($hasValue -and $matchedDay) {
-            [void]$table.Add($cells)
+        if ($hasValue -and $rowDates.Count -gt 0) {
+            [void]$candidates.Add([pscustomobject]@{ Cells = $cells; Dates = $rowDates.ToArray() })
+        }
+    }
+    # Criteres : date du jour, deux premieres dates suivantes, premiere date precedente (les dates ont des creux)
+    $window = @(Get-PlaniTractionDateWindow -Dates $allDates.ToArray() -Today $Today)
+    foreach ($candidate in $candidates) {
+        $hit = $false
+        foreach ($d in $candidate.Dates) {
+            if ($window -contains $d) {
+                $hit = $true
+                break
+            }
+        }
+        if ($hit) {
+            [void]$table.Add($candidate.Cells)
         }
     }
     return @($table.ToArray())
@@ -1536,7 +1612,8 @@ function Resolve-PlaniModele {
 function Resolve-PlaniHeure {
     param(
         [AllowNull()][string]$Value,
-        [datetime]$Day = ([datetime]::Today)
+        [datetime]$Day = ([datetime]::Today),
+        [AllowNull()][datetime[]]$Dates = $null
     )
     $text = [string]$Value
     if ([string]::IsNullOrWhiteSpace($text)) {
@@ -1552,9 +1629,19 @@ function Resolve-PlaniHeure {
     if (-not $parsedOk) {
         return $null
     }
-    $veille = $parsed.Date -eq $Day.Date.AddDays(-1)
-    $jour = $parsed.Date -eq $Day.Date
-    $suivant = $parsed.Date -eq $Day.Date.AddDays(1) -or $parsed.Date -eq $Day.Date.AddDays(2) -or $parsed.Date -eq $Day.Date.AddDays(3)
+    if ($null -ne $Dates) {
+        if (@($Dates) -notcontains $parsed.Date) {
+            return $null
+        }
+        $veille = $parsed.Date -lt $Day.Date
+        $jour = $parsed.Date -eq $Day.Date
+        $suivant = $parsed.Date -gt $Day.Date
+    }
+    else {
+        $veille = $parsed.Date -eq $Day.Date.AddDays(-1)
+        $jour = $parsed.Date -eq $Day.Date
+        $suivant = $parsed.Date -eq $Day.Date.AddDays(1) -or $parsed.Date -eq $Day.Date.AddDays(2) -or $parsed.Date -eq $Day.Date.AddDays(3)
+    }
     if (-not $veille -and -not $jour -and -not $suivant) {
         return $null
     }
@@ -1876,6 +1963,7 @@ function Get-PlaniProprietairesCellules {
     if ($list.Count -eq 0 -or $null -eq $PostePaths) {
         return $authors
     }
+    $fenetreDates = @(Get-PlaniTractionRowsDates -Rows $list -Day $Day)
     $header = @($list[0])
     $labels = New-Object string[] 13
     for ($poste = 0; $poste -lt 13; $poste++) {
@@ -1903,7 +1991,7 @@ function Get-PlaniProprietairesCellules {
             if ($row.Count -gt ($poste + 3)) {
                 $raw = [string]$row[$poste + 3]
             }
-            $affichee = Resolve-PlaniHeure -Value $raw -Day $Day
+            $affichee = Resolve-PlaniHeure -Value $raw -Day $Day -Dates $fenetreDates
             if ($null -eq $affichee) {
                 continue
             }
@@ -2007,6 +2095,7 @@ function New-PlaniLigneTable {
     )
 
     $tractionList = @($Rows)
+    $fenetreDates = @(Get-PlaniTractionRowsDates -Rows $tractionList -Day $Day)
     $header = @()
     if ($tractionList.Count -gt 0) {
         $header = @($tractionList[0])
@@ -2096,7 +2185,7 @@ function New-PlaniLigneTable {
         $dateTexte = ''
         $dateClasse = 'date'
         if ($row.Count -gt 3) {
-            $premiere = Resolve-PlaniHeure -Value ([string]$row[3]) -Day $Day
+            $premiere = Resolve-PlaniHeure -Value ([string]$row[3]) -Day $Day -Dates $fenetreDates
             if ($null -ne $premiere) {
                 $dateTexte = $premiere.Date.ToString('dd/MM/yyyy')
                 if ($premiere.Veille) {
@@ -2112,7 +2201,7 @@ function New-PlaniLigneTable {
             $heure = ''
             $classe = 'heure'
             if ($row.Count -gt ($poste + 3)) {
-                $affichee = Resolve-PlaniHeure -Value ([string]$row[$poste + 3]) -Day $Day
+                $affichee = Resolve-PlaniHeure -Value ([string]$row[$poste + 3]) -Day $Day -Dates $fenetreDates
                 if ($null -ne $affichee) {
                     $heure = [string]$affichee.Heure
                     if ($affichee.Veille) {
@@ -2147,7 +2236,7 @@ function New-PlaniLigneTable {
         [void]$body.Append('</tr>')
     }
     if ($body.Length -eq 0) {
-        [void]$body.Append('<tr><td colspan="18">Aucune commande pour la veille, le jour ou les trois jours suivants.</td></tr>')
+        [void]$body.Append('<tr><td colspan="18">Aucune commande pour la date precedente, le jour ou les deux dates suivantes.</td></tr>')
     }
 
     $rapportJson = '{}'
@@ -3772,7 +3861,7 @@ function Invoke-PlaniMaj {
             $tractionCsv = Join-Path $dataDir $source.CsvName
             Export-PlaniTractionCsv -CsvPath $tractionCsv -Rows $rows
             $kept = [Math]::Max(0, @($rows).Count - 1)
-            Write-PlaniLog -Text ('  ' + $source.CsvName + ' : ' + $kept + ' ligne(s), veille, jour et 3 jours suivants') -ColorName 'Green'
+            Write-PlaniLog -Text ('  ' + $source.CsvName + ' : ' + $kept + ' ligne(s), date precedente, jour et 2 dates suivantes') -ColorName 'Green'
             $rowsBySuffix[$source.Suffix] = $rows
         }
         $lignes = New-Object System.Collections.Generic.List[object]

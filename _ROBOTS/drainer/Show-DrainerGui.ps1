@@ -147,6 +147,24 @@ function Write-LogEntry {
     catch { }
 }
 
+function Write-DrainerDuration {
+    param(
+        [System.Windows.Forms.RichTextBox]$LogBox,
+        [System.Diagnostics.Stopwatch]$Stopwatch
+    )
+
+    if ($null -eq $Stopwatch) { return }
+    $Stopwatch.Stop()
+    $elapsed = $Stopwatch.Elapsed
+    if ($elapsed.TotalMinutes -ge 1) {
+        $text = '{0} min {1:00} s' -f [int][Math]::Floor($elapsed.TotalMinutes), $elapsed.Seconds
+    }
+    else {
+        $text = ([Math]::Round($elapsed.TotalSeconds, 1)).ToString('0.0', [cultureinfo]::GetCultureInfo('fr-FR')) + ' s'
+    }
+    Write-LogEntry -LogBox $LogBox -Text ('Duree du traitement : ' + $text) -Color ([System.Drawing.Color]::DarkGray)
+}
+
 function ConvertFrom-ConsoleColor {
     param([string]$Name)
 
@@ -594,8 +612,10 @@ $runCommandesButton.Add_Click({
         return
     }
 
+    $stopwatch = $null
     try {
         Set-Busy $true
+        $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
         $logCommandes.Clear()
         Write-LogEntry -LogBox $logCommandes -Text 'Ramassage commandes en cours...' -Color ([System.Drawing.Color]::DarkBlue)
 
@@ -606,6 +626,7 @@ $runCommandesButton.Add_Click({
         if ($null -eq $database) {
             throw 'Ramassage commandes : aucun resultat retourne.'
         }
+        Write-DrainerDuration -LogBox $logCommandes -Stopwatch $stopwatch
 
         [System.Windows.Forms.MessageBox]::Show(
             "Ramassage termine.`nCommandes : $($database.CommandeCount)`nFichier : $zipPath",
@@ -618,6 +639,7 @@ $runCommandesButton.Add_Click({
         $detail = $_.Exception.Message
         if ($line -gt 0) { $detail = "$detail (ligne $line)" }
         Write-LogEntry -LogBox $logCommandes -Text $detail -Color ([System.Drawing.Color]::Red)
+        Write-DrainerDuration -LogBox $logCommandes -Stopwatch $stopwatch
         [System.Windows.Forms.MessageBox]::Show($detail, 'Erreur', 'OK', 'Error') | Out-Null
     }
     finally {
@@ -804,8 +826,10 @@ function Add-RefServeurTab {
             return
         }
 
+        $stopwatch = $null
         try {
             Set-Busy $true
+            $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
             $logBox.Clear()
             Write-LogEntry -LogBox $logBox -Text ("Ramassage RefServeur ($TabText) en cours...") -Color ([System.Drawing.Color]::DarkBlue)
 
@@ -828,6 +852,7 @@ function Add-RefServeurTab {
             Invoke-WithGuiHostLog -LogBox $logBox -Action {
                 Export-PptxReferencesFromTree -RootPath $root -OutputFile $outputBase -SubPathStructures $subs -ReferenceRegexPattern $pattern
             }
+            Write-DrainerDuration -LogBox $logBox -Stopwatch $stopwatch
 
             [System.Windows.Forms.MessageBox]::Show(
                 ('Ramassage termine.' + [Environment]::NewLine + 'Fichier : ' + $zipPath),
@@ -837,6 +862,7 @@ function Add-RefServeurTab {
         }
         catch {
             Write-LogEntry -LogBox $logBox -Text $_.Exception.Message -Color ([System.Drawing.Color]::Red)
+            Write-DrainerDuration -LogBox $logBox -Stopwatch $stopwatch
             [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Erreur', 'OK', 'Error') | Out-Null
         }
         finally {
@@ -865,12 +891,15 @@ function Add-RefServeurTab {
             return
         }
 
+        $stopwatch = $null
         try {
             Set-Busy $true
+            $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
             Write-LogEntry -LogBox $logBox -Text 'Export des auteurs en cours...' -Color ([System.Drawing.Color]::DarkBlue)
             Invoke-WithGuiHostLog -LogBox $logBox -Action {
                 Export-RefServeurAuthorsCsv -ZipPath $zipPath -CsvPath $csvPath
             }
+            Write-DrainerDuration -LogBox $logBox -Stopwatch $stopwatch
             [System.Windows.Forms.MessageBox]::Show(
                 ('Auteurs exportes.' + [Environment]::NewLine + $csvPath),
                 'Drainer',
@@ -879,6 +908,7 @@ function Add-RefServeurTab {
         }
         catch {
             Write-LogEntry -LogBox $logBox -Text $_.Exception.Message -Color ([System.Drawing.Color]::Red)
+            Write-DrainerDuration -LogBox $logBox -Stopwatch $stopwatch
             [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Erreur', 'OK', 'Error') | Out-Null
         }
         finally {
@@ -1138,8 +1168,10 @@ function Add-SoptTab {
             return
         }
 
+        $stopwatch = $null
         try {
             Set-Busy $true
+            $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
             $logBox.Clear()
             Write-LogEntry -LogBox $logBox -Text 'Ramassage SOPT en cours...' -Color ([System.Drawing.Color]::DarkBlue)
 
@@ -1168,6 +1200,7 @@ function Add-SoptTab {
                     Export-SoptFirstPageReferences -RootPath $root -OutputFile $outputBase -ReferenceRegexPattern $pattern -KeepEmptySops:$keepEmpty
                 }
             }
+            Write-DrainerDuration -LogBox $logBox -Stopwatch $stopwatch
 
             [System.Windows.Forms.MessageBox]::Show(
                 ('Ramassage SOPT termine.' + [Environment]::NewLine + 'Fichier : ' + $zipPath),
@@ -1177,6 +1210,7 @@ function Add-SoptTab {
         }
         catch {
             Write-LogEntry -LogBox $logBox -Text $_.Exception.Message -Color ([System.Drawing.Color]::Red)
+            Write-DrainerDuration -LogBox $logBox -Stopwatch $stopwatch
             [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Erreur', 'OK', 'Error') | Out-Null
         }
         finally {
@@ -1206,13 +1240,16 @@ function Add-SoptTab {
             return
         }
 
+        $stopwatch = $null
         try {
             Set-Busy $true
+            $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
             Write-LogEntry -LogBox $logBox -Text 'Export CSV SOPT en cours...' -Color ([System.Drawing.Color]::DarkBlue)
             $keepEmpty = [bool]$keepEmptyBox.Checked
             Invoke-WithGuiHostLog -LogBox $logBox -Action {
                 Export-SoptDatabaseCsv -ZipPath $zipPath -CsvPath $csvPath -KeepEmptySops:$keepEmpty
             }
+            Write-DrainerDuration -LogBox $logBox -Stopwatch $stopwatch
             [System.Windows.Forms.MessageBox]::Show(
                 ('CSV exporte.' + [Environment]::NewLine + $csvPath),
                 'Drainer',
@@ -1221,6 +1258,7 @@ function Add-SoptTab {
         }
         catch {
             Write-LogEntry -LogBox $logBox -Text $_.Exception.Message -Color ([System.Drawing.Color]::Red)
+            Write-DrainerDuration -LogBox $logBox -Stopwatch $stopwatch
             [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Erreur', 'OK', 'Error') | Out-Null
         }
         finally {

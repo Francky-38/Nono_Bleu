@@ -318,3 +318,7 @@ V316 - Plani : ordre des onglets Pilot, EL0, NG0, EG0 (Pilot ouvert au depart)
 V317 - Plani : ramasse des dates de J-1 a J+3 (au lieu de J+2)
 V318 - IHM_NONO : les 3 Compare Ref SOP (EG, NG, Local) quittent les onglets DataDoc et passent dans l'onglet Compare Ref SOP de l'application de test
 V319 - Application de test : la fenetre se masque des la fermeture, l'arret de la lecture Excel se termine ensuite
+V320 - Plani : ramasse Traction par dates presentes (date precedente, jour, deux dates suivantes) au lieu de J-1 a J+3
+V321 - DataDoc Search : colonne Nb Ref reduite (70) et colonne Auteur elargie (125)
+V322 - Drainer : duree du traitement ajoutee en fin de journal (commandes, RefServeur, auteurs, SOPT, CSV SOPT)
+V323 - compare_export : doublons de colonne 20 differente (etape 1 du Clean-Fic boost) supprimes sur V1 et V2, SecPos recalcule sur toutes les lignes

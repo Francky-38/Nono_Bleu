@@ -1,4 +1,4 @@
-# compare_export
+﻿# compare_export
 
 Application PowerShell portable pour comparer deux versions d'une nomenclature (V1 et V2) au format **Excel (.xlsx)** et produire un fichier de sortie basé sur la V2.
 
@@ -33,7 +33,8 @@ Les lignes entièrement vides (colonnes 1 à 19) sont ignorées à l’import, a
 
 Le fichier de sortie contient **23 colonnes** :
 - colonnes 1 à 21 : données de la V2 (ou de la V1 pour les lignes supprimées en V2), y compris 20 et 21
-- en mode archive CSV, la colonne **20 SecPos** est recalculée : section (col. 1) + `_` + poste (col. 2) sur 2 chiffres (`8834` et `4` → `8834_04`)
+- la colonne **20 SecPos** est recalculée sur toutes les lignes (V1 .xlsx, V1 archive CSV, V2) : section (col. 1) + `_` + poste (col. 2) sur 2 chiffres (`8834` et `4` → `8834_04`)
+- les doublons de **colonne 20 différente** (mêmes colonnes 1, 2, 3, 4, 5, 7, 9, 10, 12) sont réduits à une ligne sur V1 .xlsx et V2, comme l'étape 1 du Clean-Fic de boost_export (V1 non passé par boost_export). boost_export garde ces opérations.
 - colonne 22 : **PM**
 - colonne 23 : **Qt1**
 

@@ -10,6 +10,7 @@ $script:NomenclatureQt1ColumnIndex = 22        # colonne 23 : Qt1
 $script:NomenclatureOutputColumnCount = 23
 $script:NomenclatureQuantityColumnIndex = 13   # colonne 14 : quantité
 $script:NomenclatureDiscardColumnIndex = 19    # colonne 20 (Clean-Fic)
+$script:NomenclatureCol20DedupKeyIndexes = @(0, 1, 2, 3, 4, 6, 8, 9, 11)  # colonnes 1,2,3,4,5,7,9,10,12 (comme boost_export)
 $script:NomenclaturePlanColumnIndex = 16       # colonne 17 : Plan
 $script:NomenclatureCycleColumnIndex = 4       # colonne 5 : correspondance Cycle
 $script:NomenclatureRefColumnIndex = 11        # colonne 12 : correspondance Ref
@@ -1713,6 +1714,62 @@ function Merge-NomenclatureInputFiles {
     }
 }
 
+function Invoke-NomenclatureCol20Collapse {
+    # Reprend l'etape 1 du Clean-Fic de boost_export : lignes identiques sur les colonnes
+    # 1,2,3,4,5,7,9,10,12 mais de colonne 20 differente -> une seule ligne conservee.
+    # Sans effet sur un fichier passe par boost_export (colonne 20 = col1_col2, donc identique).
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Table
+    )
+
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($row in $Table.Rows) {
+        $row.Fields = Get-NomenclatureFieldArray -Values $row.Fields
+        [void]$rows.Add($row)
+    }
+
+    $col20ByKey = @{}
+    foreach ($row in $rows) {
+        $key = Get-NomenclatureMatchKey -Fields $row.Fields -KeyIndexes $script:NomenclatureCol20DedupKeyIndexes
+        $col20 = ''
+        $fields = $row.Fields
+        if ($script:NomenclatureDiscardColumnIndex -lt $fields.Count -and $null -ne $fields[$script:NomenclatureDiscardColumnIndex]) {
+            $col20 = ([string]$fields[$script:NomenclatureDiscardColumnIndex]).Trim()
+        }
+        if (-not $col20ByKey.ContainsKey($key)) {
+            $col20ByKey[$key] = New-Object 'System.Collections.Generic.HashSet[string]'
+        }
+        [void]$col20ByKey[$key].Add($col20)
+    }
+
+    $collapseKeys = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($key in $col20ByKey.Keys) {
+        if ($col20ByKey[$key].Count -gt 1) {
+            [void]$collapseKeys.Add($key)
+        }
+    }
+
+    $kept = New-Object System.Collections.Generic.List[object]
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]'
+    $removed = 0
+    foreach ($row in $rows) {
+        $key = Get-NomenclatureMatchKey -Fields $row.Fields -KeyIndexes $script:NomenclatureCol20DedupKeyIndexes
+        if ($collapseKeys.Contains($key)) {
+            if (-not $seen.Add($key)) {
+                $removed++
+                continue
+            }
+        }
+        [void]$kept.Add($row)
+    }
+
+    if ($removed -gt 0) {
+        $Table | Add-Member -MemberType NoteProperty -Name Rows -Value $kept -Force
+    }
+    return $removed
+}
+
 function Invoke-NomenclatureCleanFic {
     param(
         [Parameter(Mandatory = $true)]
@@ -2501,6 +2558,20 @@ function Invoke-NomenclatureCompare {
         }
     }
 
+    # Operation de boost_export (Clean-Fic, etape 1) refaite ici : V1 / V2 non passes par boost_export
+    Invoke-CleanupProgress -Callback $ProgressCallback -Message 'Doublons de colonne 20 differente (V1 / V2)...'
+    $collapsedV1 = 0
+    if (-not $V1Archive) {
+        $collapsedV1 = Invoke-NomenclatureCol20Collapse -Table $v1Table
+    }
+    $collapsedV2 = Invoke-NomenclatureCol20Collapse -Table $v2Table
+    if ($collapsedV1 -gt 0) {
+        [void]$messages.Add("V1 : $collapsedV1 doublon(s) de colonne 20 differente supprime(s) (cles 1,2,3,4,5,7,9,10,12).")
+    }
+    if ($collapsedV2 -gt 0) {
+        [void]$messages.Add("V2 : $collapsedV2 doublon(s) de colonne 20 differente supprime(s) (cles 1,2,3,4,5,7,9,10,12).")
+    }
+
     $sectionXlsxIndex = 0
     if ($null -ne $compareConfig) {
         $sectionXlsxIndex = [int]$compareConfig.ArchiveSectionXlsxIndex
@@ -2616,14 +2687,14 @@ function Invoke-NomenclatureCompare {
             }
 
             [void]$outputRows.Add([PSCustomObject]@{
-                Fields  = (New-NomenclatureOutputRow -SourceFields $v2Row.Fields -PmValue '' -Qt1Value $qt1Value -FillSecPos:$V1Archive)
+                Fields  = (New-NomenclatureOutputRow -SourceFields $v2Row.Fields -PmValue '' -Qt1Value $qt1Value -FillSecPos)
                 SortKey = Get-NomenclatureSortKey -Fields $v2Row.Fields
             })
         }
         else {
             $stats.Added++
             [void]$outputRows.Add([PSCustomObject]@{
-                Fields  = (New-NomenclatureOutputRow -SourceFields $v2Row.Fields -PmValue '+1' -Qt1Value '' -FillSecPos:$V1Archive)
+                Fields  = (New-NomenclatureOutputRow -SourceFields $v2Row.Fields -PmValue '+1' -Qt1Value '' -FillSecPos)
                 SortKey = Get-NomenclatureSortKey -Fields $v2Row.Fields
             })
         }
@@ -2646,7 +2717,7 @@ function Invoke-NomenclatureCompare {
 
         $stats.Removed++
         [void]$outputRows.Add([PSCustomObject]@{
-            Fields  = (New-NomenclatureOutputRow -SourceFields $v1Row.Fields -PmValue '-1' -Qt1Value '' -FillSecPos:$V1Archive)
+            Fields  = (New-NomenclatureOutputRow -SourceFields $v1Row.Fields -PmValue '-1' -Qt1Value '' -FillSecPos)
             SortKey = Get-NomenclatureSortKey -Fields $v1Row.Fields
         })
     }
@@ -2690,11 +2761,9 @@ function Invoke-NomenclatureCompare {
             $outputHeader[$i] = "Col$($i + 1)"
         }
     }
-    if ($V1Archive) {
-        $secPosHeader = [string]$outputHeader[$script:NomenclatureDiscardColumnIndex]
-        if ([string]::IsNullOrWhiteSpace($secPosHeader) -or $secPosHeader -eq 'Col20') {
-            $outputHeader[$script:NomenclatureDiscardColumnIndex] = 'SecPos'
-        }
+    $secPosHeader = [string]$outputHeader[$script:NomenclatureDiscardColumnIndex]
+    if ([string]::IsNullOrWhiteSpace($secPosHeader) -or $secPosHeader -eq 'Col20') {
+        $outputHeader[$script:NomenclatureDiscardColumnIndex] = 'SecPos'
     }
     $outputHeader[$script:NomenclaturePmColumnIndex] = 'PM'
     $outputHeader[$script:NomenclatureQt1ColumnIndex] = 'Qt1'

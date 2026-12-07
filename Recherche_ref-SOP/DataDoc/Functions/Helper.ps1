@@ -1168,11 +1168,11 @@ function Show-SearchGui {
     $DataGridView.Columns[5].Name = "Page"
     $DataGridView.Columns[5].Width = 50
     $DataGridView.Columns[6].Name = "Auteur"
-    $DataGridView.Columns[6].Width = 85
+    $DataGridView.Columns[6].Width = 125
     $DataGridView.Columns[7].Name = "Date"
     $DataGridView.Columns[7].Width = 130
     $DataGridView.Columns[8].Name = "Nb Ref"
-    $DataGridView.Columns[8].Width = 110
+    $DataGridView.Columns[8].Width = 70
     $DataGridView.Columns[9].Name = "PathPptx"
     $DataGridView.Columns[9].Visible = $false  # Masquer cette colonne
 
