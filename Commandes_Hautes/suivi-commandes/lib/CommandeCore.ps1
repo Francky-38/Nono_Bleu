@@ -716,6 +716,14 @@ function Get-CommandeFilePairsInDirectory {
         [string]$PathCommande
     )
 
+    # L'affaire ne contient pas le sous-dossier des commandes (ex. ...\Cde Sap, Ctus)
+    $cdeSuffix = '\' + (Get-CommandeCdeFolderName)
+    while ($AffaireDossier.TrimEnd('\').EndsWith($cdeSuffix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $AffaireDossier = $AffaireDossier.TrimEnd('\')
+        $AffaireDossier = $AffaireDossier.Substring(0, $AffaireDossier.Length - $cdeSuffix.Length)
+    }
+    $AffaireDossier = $AffaireDossier.TrimEnd('\')
+
     $pairs = New-Object System.Collections.Generic.List[object]
     $definitions = @{}
     $fiches = @{}

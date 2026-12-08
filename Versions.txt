@@ -322,3 +322,14 @@ V320 - Plani : ramasse Traction par dates presentes (date precedente, jour, deux
 V321 - DataDoc Search : colonne Nb Ref reduite (70) et colonne Auteur elargie (125)
 V322 - Drainer : duree du traitement ajoutee en fin de journal (commandes, RefServeur, auteurs, SOPT, CSV SOPT)
 V323 - compare_export : doublons de colonne 20 differente (etape 1 du Clean-Fic boost) supprimes sur V1 et V2, SecPos recalcule sur toutes les lignes
+V324 - Plani : onglet Pilot, colonne Marche renseignee avec le champ Affaire de la base des commandes
+V325 - Plani : duree du traitement ajoutee en fin de journal
+V326 - Plani : onglet Pilot, modele complete depuis la base des commandes si absent
+V327 - Plani : lignes ouvertes colorees selon le numero de la colonne M du tableau de liaison (1 rouge, 2 orange, 3 jaune)
+V328 - Plani : colonne N (numero de la colonne M du tableau de liaison) ajoutee dans le tableau du bas
+V329 - Plani : onglet Pilot, colonne Marche renseignee avec le champ Client de la base des commandes (au lieu d'Affaire)
+V330 - Drainer commandes : l'Affaire ne contient plus le sous-dossier Cde Sap, Ctus en fin de chemin
+V331 - Plani : onglet Pilot, case Filtrer les points ouverts et petit tableau Points BE ouverts (Niv, Qt, < J-5)
+V332 - Plani : onglet Pilot, filtre des points ouverts coche => seul les points ouverts dans le tableau du bas
+V333 - Plani : petit tableau Points BE ouverts, colonnes Niv, Qt, J-5 a J (Entree EL de J a J+5) et < J (Entree EL avant J)
+V334 - Plani : onglet Pilot, clic sur une case du tableau Points BE ouverts => liste des points (commande en 1re colonne) en dessous

@@ -2163,19 +2163,19 @@ function New-PlaniLigneTable {
             $rabe = $raNoms -join ', '
             $assistant = $assistantNoms -join ', '
         }
-        $ouvert = $false
+        $ouvertNiveau = 0
         if ($null -ne $OpenCommandes -and -not [string]::IsNullOrWhiteSpace($numero)) {
             foreach ($bit in $numero.Split(',')) {
                 $openKey = ConvertTo-PlaniCommandeKey $bit
                 if (-not [string]::IsNullOrWhiteSpace($openKey) -and $OpenCommandes.ContainsKey($openKey)) {
-                    $ouvert = $true
-                    break
+                    $niveau = ConvertTo-PlaniOpenLevel $OpenCommandes[$openKey]
+                    if ($ouvertNiveau -eq 0 -or $niveau -lt $ouvertNiveau) { $ouvertNiveau = $niveau }
                 }
             }
         }
         $rowClass = ''
-        if ($ouvert) {
-            $rowClass = ' class="ouvert"'
+        if ($ouvertNiveau -gt 0) {
+            $rowClass = Get-PlaniOpenRowClass -Level $ouvertNiveau
         }
         [void]$body.Append('<tr' + $rowClass + ' data-suiveur="' + (ConvertTo-PlaniHtmlText $suiveur) + '" data-rabe="' + (ConvertTo-PlaniHtmlText $rabe) + '" data-assistant="' + (ConvertTo-PlaniHtmlText $assistant) + '">')
         [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $van) + '</td>')
@@ -2275,7 +2275,7 @@ function ConvertTo-PlaniLiaisonJson {
         $rows = New-Object System.Collections.Generic.List[string]
         foreach ($item in $entry) {
             if ($null -eq $item) { continue }
-            [void]$rows.Add('{"dateDemande":' + (ConvertTo-PlaniJsonText ([string]$item.DateDemande)) + ',"demandeur":' + (ConvertTo-PlaniJsonText ([string]$item.Demandeur)) + ',"probleme":' + (ConvertTo-PlaniJsonText ([string]$item.Probleme)) + ',"responsable":' + (ConvertTo-PlaniJsonText ([string]$item.Responsable)) + ',"dateResolution":' + (ConvertTo-PlaniJsonText ([string]$item.DateResolution)) + ',"solution":' + (ConvertTo-PlaniJsonText ([string]$item.Solution)) + '}')
+            [void]$rows.Add('{"dateDemande":' + (ConvertTo-PlaniJsonText ([string]$item.DateDemande)) + ',"demandeur":' + (ConvertTo-PlaniJsonText ([string]$item.Demandeur)) + ',"probleme":' + (ConvertTo-PlaniJsonText ([string]$item.Probleme)) + ',"responsable":' + (ConvertTo-PlaniJsonText ([string]$item.Responsable)) + ',"dateResolution":' + (ConvertTo-PlaniJsonText ([string]$item.DateResolution)) + ',"solution":' + (ConvertTo-PlaniJsonText ([string]$item.Solution)) + ',"priorite":' + [string](ConvertTo-PlaniOpenLevel $item.Priorite) + ',"niveau":' + (ConvertTo-PlaniJsonText ([string]$item.Niveau)) + '}')
         }
         if ($rows.Count -eq 0) { continue }
         [void]$parts.Add((ConvertTo-PlaniJsonText ([string]$key)) + ':[' + ($rows.ToArray() -join ',') + ']')
@@ -2352,11 +2352,33 @@ function Get-PlaniPilotRows {
         $SuiveurParCommande,
         $MarcheParVan,
         $OpenCommandes,
-        [datetime]$Day
+        [datetime]$Day,
+        $Resumes = $null
     )
 
     $list = New-Object System.Collections.Generic.List[object]
     if ($null -eq $SuiveurParCommande) { return $list }
+    # Marche = champ Client de la base des commandes (commandes-db.zip), indexe par numero de commande
+    $clientParCommande = @{}
+    $modeleParCommande = @{}
+    if ($null -ne $Resumes) {
+        foreach ($resumeKey in @($Resumes.Keys)) {
+            $item = $Resumes[$resumeKey]
+            if ($null -eq $item) { continue }
+            $client = ([string]$item.Client).Trim()
+            $modeleBase = ([string]$item.Modele).Trim()
+            foreach ($candidate in @([string]$item.Numero, [string]$resumeKey)) {
+                $lookup = ConvertTo-PlaniCommandeKey $candidate
+                if ([string]::IsNullOrWhiteSpace($lookup)) { continue }
+                if (-not [string]::IsNullOrWhiteSpace($client) -and -not $clientParCommande.ContainsKey($lookup)) {
+                    $clientParCommande[$lookup] = $client
+                }
+                if (-not [string]::IsNullOrWhiteSpace($modeleBase) -and -not $modeleParCommande.ContainsKey($lookup)) {
+                    $modeleParCommande[$lookup] = $modeleBase
+                }
+            }
+        }
+    }
     $culture = [cultureinfo]::GetCultureInfo('fr-FR')
     foreach ($key in $SuiveurParCommande.Keys) {
         $hit = $SuiveurParCommande[$key]
@@ -2372,29 +2394,77 @@ function Get-PlaniPilotRows {
             $marche = [string]$MarcheParVan[$van]
         }
         $openKey = ConvertTo-PlaniCommandeKey $key
+        if ($clientParCommande.ContainsKey($openKey)) {
+            $marche = [string]$clientParCommande[$openKey]
+        }
+        $modele = ([string]$hit.Modele).Trim()
+        if ([string]::IsNullOrWhiteSpace($modele) -and $modeleParCommande.ContainsKey($openKey)) {
+            $modele = [string]$modeleParCommande[$openKey]
+        }
         $ouvert = $false
+        $niveau = 1
         if (-not [string]::IsNullOrWhiteSpace($openKey) -and $null -ne $OpenCommandes -and $OpenCommandes.ContainsKey($openKey)) {
             $ouvert = $true
+            $niveau = ConvertTo-PlaniOpenLevel $OpenCommandes[$openKey]
         }
         [void]$list.Add([pscustomobject]@{
             Date      = $date
             Van       = $van
             Marche    = $marche
             Numero    = [string]$key
-            Modele    = ([string]$hit.Modele).Trim()
+            Modele    = $modele
             Suiveur   = [string]$hit.Suiveur
             RaBe      = [string]$hit.RaBe
             Assistant = [string]$hit.Assistant
             Ouvert    = $ouvert
+            Niveau    = $niveau
         })
     }
     Write-Output -NoEnumerate $list
 }
 
+function Get-PlaniPilotPointStats {
+    # Points BE ouverts (probleme sans solution ni date de resolution) des commandes de l'onglet Pilot,
+    # par niveau (colonne M : 1, 2, 3), repartis selon la date Entree EL de la commande :
+    # Proche = de J (compris) a J + 5 (compris), Passe = strictement avant J.
+    param(
+        $Rows,
+        $LiaisonItems,
+        [datetime]$Day = ([datetime]::Today)
+    )
+
+    $stats = @{}
+    foreach ($niveau in 1, 2, 3) { $stats[$niveau] = [pscustomobject]@{ Qt = 0; Proche = 0; Passe = 0 } }
+    if ($null -eq $Rows -or $null -eq $LiaisonItems) { return $stats }
+    $debut = $Day.Date
+    $fin = $Day.Date.AddDays(5)
+    $seen = @{}
+    foreach ($pilotRow in $Rows) {
+        if ($null -eq $pilotRow) { continue }
+        $key = ConvertTo-PlaniCommandeKey ([string]$pilotRow.Numero)
+        if ([string]::IsNullOrWhiteSpace($key) -or $seen.ContainsKey($key) -or -not $LiaisonItems.ContainsKey($key)) { continue }
+        $seen[$key] = $true
+        $dateEntree = $null
+        if ($pilotRow.Date -is [datetime]) { $dateEntree = $pilotRow.Date.Date }
+        foreach ($item in $LiaisonItems[$key]) {
+            if ($null -eq $item) { continue }
+            if ([string]::IsNullOrWhiteSpace([string]$item.Probleme) -or -not [string]::IsNullOrWhiteSpace([string]$item.Solution) -or -not [string]::IsNullOrWhiteSpace([string]$item.DateResolution)) { continue }
+            $niveau = ConvertTo-PlaniOpenLevel $item.Priorite
+            $stats[$niveau].Qt++
+            if ($null -ne $dateEntree) {
+                if ($dateEntree -lt $debut) { $stats[$niveau].Passe++ }
+                elseif ($dateEntree -le $fin) { $stats[$niveau].Proche++ }
+            }
+        }
+    }
+    return $stats
+}
+
 function New-PlaniPilotPanel {
     param(
         $Rows,
-        [datetime]$Day = ([datetime]::Today)
+        [datetime]$Day = ([datetime]::Today),
+        $LiaisonItems = $null
     )
 
     $body = New-Object System.Text.StringBuilder
@@ -2404,17 +2474,19 @@ function New-PlaniPilotPanel {
             if ($null -eq $row) { continue }
             $count++
             $rowClass = ''
-            if ($row.Ouvert) { $rowClass = ' class="ouvert"' }
+            if ($row.Ouvert) { $rowClass = Get-PlaniOpenRowClass -Level ([int]$row.Niveau) }
             $dateText = ''
             $jourPlus = ''
+            $ecartAttr = ''
             if ($row.Date -is [datetime]) {
                 $dateText = $row.Date.ToString('dd/MM/yyyy')
                 $ecart = [int]($row.Date.Date - $Day.Date).TotalDays
+                $ecartAttr = ' data-ecart="' + $ecart + '"'
                 if ($ecart -gt 0) { $jourPlus = 'J - ' + $ecart }
                 elseif ($ecart -lt 0) { $jourPlus = 'J + ' + (-$ecart) }
                 else { $jourPlus = 'J' }
             }
-            [void]$body.Append('<tr' + $rowClass + ' data-suiveur="' + (ConvertTo-PlaniHtmlText $row.Suiveur) + '" data-rabe="' + (ConvertTo-PlaniHtmlText $row.RaBe) + '" data-assistant="' + (ConvertTo-PlaniHtmlText $row.Assistant) + '">')
+            [void]$body.Append('<tr' + $rowClass + $ecartAttr + ' data-suiveur="' + (ConvertTo-PlaniHtmlText $row.Suiveur) + '" data-rabe="' + (ConvertTo-PlaniHtmlText $row.RaBe) + '" data-assistant="' + (ConvertTo-PlaniHtmlText $row.Assistant) + '">')
             [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $row.Van) + '</td>')
             [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $row.Marche) + '</td>')
             [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $row.Numero) + '</td>')
@@ -2431,7 +2503,17 @@ function New-PlaniPilotPanel {
     foreach ($label in @('1er VAN', 'Marché', 'Commande', 'Modèle', 'Entrée EL', 'J±')) {
         $head += '<th>' + (ConvertTo-PlaniHtmlText $label) + '</th>'
     }
-    return '<div class="wrap pilot"><div class="grille"><table><thead><tr>' + $head + '</tr></thead><tbody>' + $body.ToString() + '</tbody></table></div><section class="rapport" id="rapport-PILOT"><p class="vide">Cliquez sur une cellule pour afficher la commande.</p></section></div>'
+    $stats = Get-PlaniPilotPointStats -Rows $Rows -LiaisonItems $LiaisonItems -Day $Day
+    $totalQt = [int]$stats[1].Qt + [int]$stats[2].Qt + [int]$stats[3].Qt
+    $totalProche = [int]$stats[1].Proche + [int]$stats[2].Proche + [int]$stats[3].Proche
+    $totalPasse = [int]$stats[1].Passe + [int]$stats[2].Passe + [int]$stats[3].Passe
+    $statsHtml = '<table class="pilot-stats"><thead><tr><th colspan="4">Points BE ouverts</th></tr><tr><th>Niv</th><th>Qt</th><th>J-5 &agrave; J</th><th>&lt; J</th></tr></thead><tbody>'
+    foreach ($niveau in 1, 2, 3) {
+        $statsHtml += '<tr><td class="niv" data-niv="' + $niveau + '" data-col="qt">' + $niveau + '</td><td data-niv="' + $niveau + '" data-col="qt">' + [int]$stats[$niveau].Qt + '</td><td data-niv="' + $niveau + '" data-col="proche">' + [int]$stats[$niveau].Proche + '</td><td data-niv="' + $niveau + '" data-col="passe">' + [int]$stats[$niveau].Passe + '</td></tr>'
+    }
+    $statsHtml += '<tr class="total"><td class="niv" data-niv="TT" data-col="qt">TT</td><td data-niv="TT" data-col="qt">' + $totalQt + '</td><td data-niv="TT" data-col="proche">' + $totalProche + '</td><td data-niv="TT" data-col="passe">' + $totalPasse + '</td></tr></tbody></table>'
+    $filtreHtml = '<div class="pilot-filtre"><label><input type="checkbox" id="filtre-ouverts"> Filtre les points ouverts</label>' + $statsHtml + '</div>'
+    return '<div class="wrap pilot"><div class="pilot-haut">' + $filtreHtml + '<div class="grille"><table><thead><tr>' + $head + '</tr></thead><tbody>' + $body.ToString() + '</tbody></table></div></div><section class="rapport" id="rapport-PILOT"><p class="vide">Cliquez sur une cellule pour afficher la commande.</p></section></div>'
 }
 
 function Get-PlaniLogoDataUri {
@@ -2490,7 +2572,7 @@ function New-PlaniProdHtml {
     $panels = New-Object System.Text.StringBuilder
     [void]$tabs.Append('<button type="button" class="tab on" role="tab" data-ligne="PILOT" aria-selected="true">Pilot</button>')
     [void]$panels.Append('<section id="ligne-PILOT" class="panel on" role="tabpanel">')
-    [void]$panels.Append((New-PlaniPilotPanel -Rows $PilotRows -Day $Day))
+    [void]$panels.Append((New-PlaniPilotPanel -Rows $PilotRows -Day $Day -LiaisonItems $LiaisonItems))
     [void]$panels.Append('</section>')
     foreach ($ligne in $lignesOrdonnees) {
         $suffix = [string]$ligne.Suffix
@@ -2556,6 +2638,14 @@ tr.ouvert td,
 tr.ouvert td.heure.veille,
 tr.ouvert td.date.veille,
 tr.ouvert td.heure.proche { color: #c0392b; }
+tr.ouvert-2 td,
+tr.ouvert-2 td.heure.veille,
+tr.ouvert-2 td.date.veille,
+tr.ouvert-2 td.heure.proche { color: #e67e00; }
+tr.ouvert-3 td,
+tr.ouvert-3 td.heure.veille,
+tr.ouvert-3 td.date.veille,
+tr.ouvert-3 td.heure.proche { color: #b89b00; }
 td.piste, tr:nth-child(even) td.piste { background: #fff4c4; }
 th.piste { background: #fff4c4; color: #1c2830; }
 td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
@@ -2575,12 +2665,26 @@ td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
 .suivi a { color: #1f4e5f; }
 .rapport table.liaison { margin-top: 14px; }
 .rapport table.liaison td { color: #1c2830; }
+.rapport table.liaison td.niveau { width: 4%; text-align: center; }
 .rapport table.liaison td.demandeur { width: 14%; white-space: nowrap; }
 .rapport table.liaison td.responsable { width: 12%; white-space: nowrap; }
 .rapport table.liaison td.date { width: 12%; white-space: nowrap; }
 .rapport table.liaison td.ecoules { width: 7%; }
 .rapport table.liaison tr.sans-solution td { color: #e57373; }
+.rapport table.liaison tr.sans-solution.p2 td { color: #f0a030; }
+.rapport table.liaison tr.sans-solution.p3 td { color: #c9a800; }
 #ligne-PILOT .wrap.pilot { width: 100%; }
+.pilot-haut { display: flex; align-items: flex-start; gap: 18px; }
+.pilot-filtre { flex: none; }
+.pilot-filtre label { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 4px 8px; font-size: 13px; background: #fff; border: 1px solid #e4dccb; white-space: nowrap; cursor: pointer; }
+table.pilot-stats { width: 100%; }
+table.pilot-stats th { position: static; }
+table.pilot-stats td { text-align: center; font-weight: 700; font-size: 13px; }
+table.pilot-stats td.niv { background: #e9ecee; }
+table.pilot-stats td { cursor: pointer; }
+table.pilot-stats td:hover { background: #fff3c4; }
+table.pilot-stats td.sel { outline: 2px solid #1f4e5f; outline-offset: -2px; background: #fff3c4; }
+table.pilot-stats tr.total td { border-top: 2px solid #1f4e5f; }
 #ligne-PILOT .rapport { width: 100%; }
 </style>
 </head>
@@ -2817,12 +2921,23 @@ $($panels.ToString())
       if (!list || !list.length) continue;
       for (var j = 0; j < list.length; j++) lignes.push(list[j]);
     }
+    var filtreActif = document.getElementById('filtre-ouverts');
+    if (filtreActif && filtreActif.checked && zone.id === 'rapport-PILOT') {
+      var ouvertes = [];
+      for (var o = 0; o < lignes.length; o++) {
+        var probleme = (lignes[o].probleme || '').replace(/^\s+|\s+$/g, '');
+        var sol = (lignes[o].solution || '').replace(/^\s+|\s+$/g, '');
+        var dres = (lignes[o].dateResolution || '').replace(/^\s+|\s+$/g, '');
+        if (probleme && !sol && !dres) ouvertes.push(lignes[o]);
+      }
+      lignes = ouvertes;
+    }
     if (!lignes.length) return;
     var table = document.createElement('table');
     table.className = 'liaison';
     var head = document.createElement('thead');
     var headRow = document.createElement('tr');
-    ['Date de la demande', 'J écoulés', 'Demandeur', 'Problème', 'Responsable', 'Date de résolution', 'Solution'].forEach(function (label) {
+    ['N°', 'Date de la demande', 'J écoulés', 'Demandeur', 'Problème', 'Responsable', 'Date de résolution', 'Solution'].forEach(function (label) {
       var th = document.createElement('th');
       th.textContent = label;
       headRow.appendChild(th);
@@ -2834,7 +2949,10 @@ $($panels.ToString())
       var tr = document.createElement('tr');
       var solution = lignes[r].solution || '';
       var dateResolution = lignes[r].dateResolution || '';
-      if (!solution.replace(/^\s+|\s+$/g, '') && !dateResolution.replace(/^\s+|\s+$/g, '')) tr.className = 'sans-solution';
+      if (!solution.replace(/^\s+|\s+$/g, '') && !dateResolution.replace(/^\s+|\s+$/g, '')) tr.className = 'sans-solution' + (lignes[r].priorite > 1 ? ' p' + lignes[r].priorite : '');
+      var niveauCell = document.createElement('td');
+      niveauCell.className = 'niveau';
+      niveauCell.textContent = lignes[r].niveau || '';
       var dateDemandeCell = document.createElement('td');
       dateDemandeCell.className = 'date';
       dateDemandeCell.textContent = lignes[r].dateDemande || '';
@@ -2854,6 +2972,7 @@ $($panels.ToString())
       dateResolutionCell.textContent = lignes[r].dateResolution || '';
       var solutionCell = document.createElement('td');
       solutionCell.textContent = solution;
+      tr.appendChild(niveauCell);
       tr.appendChild(dateDemandeCell);
       tr.appendChild(joursCell);
       tr.appendChild(demandeurCell);
@@ -3002,9 +3121,89 @@ $($panels.ToString())
     zone.appendChild(table);
     ajouterLiaisons(zone, row);
   }
-  var cellules = document.querySelectorAll('td');
+  function afficherPointsStats(cell) {
+    var zone = document.getElementById('rapport-PILOT');
+    if (!zone) return;
+    var niv = cell.getAttribute('data-niv');
+    var col = cell.getAttribute('data-col');
+    var libelles = { qt: 'tous', proche: 'J-5 à J', passe: '< J' };
+    var vus = {};
+    var points = [];
+    var lignesTable = document.querySelectorAll('#ligne-PILOT .grille tbody > tr');
+    for (var i = 0; i < lignesTable.length; i++) {
+      var ligne = lignesTable[i];
+      if (!ligne.children || ligne.children.length < 3) continue;
+      var numero = texte(ligne.children[2]);
+      var key = cleCommande(numero);
+      if (!key || vus[key]) continue;
+      vus[key] = true;
+      var liste = liaisons[key];
+      if (!liste || !liste.length) continue;
+      var ecartBrut = ligne.getAttribute('data-ecart');
+      var ecart = (ecartBrut === null || ecartBrut === '') ? null : parseInt(ecartBrut, 10);
+      for (var j = 0; j < liste.length; j++) {
+        var pt = liste[j];
+        var probleme = (pt.probleme || '').replace(/^\s+|\s+$/g, '');
+        var sol = (pt.solution || '').replace(/^\s+|\s+$/g, '');
+        var dres = (pt.dateResolution || '').replace(/^\s+|\s+$/g, '');
+        if (!probleme || sol || dres) continue;
+        if (niv !== 'TT' && String(pt.priorite) !== niv) continue;
+        if (col === 'proche' && !(ecart !== null && ecart >= 0 && ecart <= 5)) continue;
+        if (col === 'passe' && !(ecart !== null && ecart < 0)) continue;
+        points.push({ commande: numero, point: pt });
+      }
+    }
+    vider(zone);
+    var titre = document.createElement('p');
+    titre.className = 'vide';
+    titre.textContent = 'Points BE ouverts - niveau ' + (niv === 'TT' ? 'tous' : niv) + ' - ' + libelles[col] + ' : ' + points.length;
+    zone.appendChild(titre);
+    if (!points.length) return;
+    var table = document.createElement('table');
+    table.className = 'liaison';
+    var head = document.createElement('thead');
+    var headRow = document.createElement('tr');
+    ['Commande', 'N°', 'Date de la demande', 'J écoulés', 'Demandeur', 'Problème', 'Responsable'].forEach(function (label) {
+      var th = document.createElement('th');
+      th.textContent = label;
+      headRow.appendChild(th);
+    });
+    head.appendChild(headRow);
+    table.appendChild(head);
+    var body = document.createElement('tbody');
+    for (var r = 0; r < points.length; r++) {
+      var item = points[r].point;
+      var tr = document.createElement('tr');
+      tr.className = 'sans-solution' + (item.priorite > 1 ? ' p' + item.priorite : '');
+      var valeurs = [points[r].commande, item.niveau || '', item.dateDemande || '', joursEcoules(item.dateDemande), item.demandeur || '', item.probleme || '', item.responsable || ''];
+      var classes = ['', 'niveau', 'date', 'date ecoules', 'demandeur', '', 'responsable'];
+      for (var v = 0; v < valeurs.length; v++) {
+        var td = document.createElement('td');
+        if (classes[v]) td.className = classes[v];
+        td.textContent = valeurs[v];
+        tr.appendChild(td);
+      }
+      body.appendChild(tr);
+    }
+    table.appendChild(body);
+    zone.appendChild(table);
+  }
+  var derniereCellulePilot = null;
+  var cellulesStats = document.querySelectorAll('table.pilot-stats td');
+  for (var cs = 0; cs < cellulesStats.length; cs++) {
+    cellulesStats[cs].addEventListener('click', function () {
+      for (var z = 0; z < cellulesStats.length; z++) sans(cellulesStats[z], 'sel');
+      this.className += (this.className ? ' ' : '') + 'sel';
+      derniereCellulePilot = null;
+      afficherPointsStats(this);
+    });
+  }  var cellules = document.querySelectorAll('td');
   for (var c = 0; c < cellules.length; c++) {
-    cellules[c].addEventListener('click', function () { afficher(this); });
+    if ((tableDe(cellules[c]).className || '').indexOf('pilot-stats') >= 0) continue;
+    cellules[c].addEventListener('click', function () {
+      if (zoneDe(this) && zoneDe(this).id === 'rapport-PILOT') derniereCellulePilot = this;
+      afficher(this);
+    });
   }
   function marquerHeuresProches() {
     var jour = document.querySelector('p.jour');
@@ -3030,6 +3229,17 @@ $($panels.ToString())
       if (ecart < 0) ecart = -ecart;
       if (ecart <= 30) el.className += (el.className ? ' ' : '') + 'proche';
     }
+  }
+  var filtreOuverts = document.getElementById('filtre-ouverts');
+  if (filtreOuverts) {
+    filtreOuverts.addEventListener('change', function () {
+      var lignesPilot = document.querySelectorAll('#ligne-PILOT .grille tbody > tr');
+      for (var q = 0; q < lignesPilot.length; q++) {
+        var ouvert = (' ' + lignesPilot[q].className + ' ').indexOf(' ouvert ') >= 0;
+        lignesPilot[q].style.display = (filtreOuverts.checked && !ouvert) ? 'none' : '';
+      }
+      if (derniereCellulePilot && derniereCellulePilot.parentNode && derniereCellulePilot.parentNode.style.display !== 'none') afficher(derniereCellulePilot);
+    });
   }
   ajusterCadres();
   marquerHeuresProches();
@@ -3104,6 +3314,26 @@ function ConvertTo-PlaniLiaisonDateText {
     return $value
 }
 
+function ConvertTo-PlaniOpenLevel {
+    # Colonne M du tableau de liaison : 1 (rouge), 2 (orange), 3 (jaune). Vide ou autre : 1 (rouge).
+    param([AllowNull()]$Value)
+
+    $text = ([string]$Value).Trim()
+    $match = [regex]::Match($text, '^(?<n>[123])(?:[\.,]0+)?$')
+    if ($match.Success) {
+        return [int]$match.Groups['n'].Value
+    }
+    return 1
+}
+
+function Get-PlaniOpenRowClass {
+    param([int]$Level)
+
+    if ($Level -eq 2) { return ' class="ouvert ouvert-2"' }
+    if ($Level -ge 3) { return ' class="ouvert ouvert-3"' }
+    return ' class="ouvert"'
+}
+
 function Add-PlaniLiaisonPoint {
     param(
         [AllowNull()][string]$Order,
@@ -3113,6 +3343,7 @@ function Add-PlaniLiaisonPoint {
         [AllowNull()][string]$DateDemande = '',
         [AllowNull()][string]$Responsable = '',
         [AllowNull()][string]$DateResolution = '',
+        [AllowNull()][string]$Priorite = '',
         $Map,
         $Items
     )
@@ -3123,6 +3354,9 @@ function Add-PlaniLiaisonPoint {
     $dateDemandeText = ConvertTo-PlaniLiaisonDateText $DateDemande
     $responsableText = ([string]$Responsable).Trim()
     $dateResolutionText = ConvertTo-PlaniLiaisonDateText $DateResolution
+    $prioriteNumber = ConvertTo-PlaniOpenLevel $Priorite
+    $niveauText = ([string]$Priorite).Trim()
+    if ($niveauText -match '^(?<n>\d+)[\.,]0+$') { $niveauText = $Matches['n'] }
     if ([string]::IsNullOrWhiteSpace($problemText) -and [string]::IsNullOrWhiteSpace($solutionText)) {
         return 0
     }
@@ -3165,9 +3399,14 @@ function Add-PlaniLiaisonPoint {
             Responsable    = $responsableText
             DateResolution = $dateResolutionText
             Solution       = $solutionText
+            Priorite       = $prioriteNumber
+            Niveau         = $niveauText
         })
         if (-not [string]::IsNullOrWhiteSpace($problemText) -and [string]::IsNullOrWhiteSpace($solutionText) -and [string]::IsNullOrWhiteSpace($dateResolutionText)) {
-            $Map[$key] = $true
+            # niveau de la demande (colonne M : 1 rouge, 2 orange, 3 jaune) ; le plus urgent l'emporte
+            if (-not $Map.ContainsKey($key) -or [int]$Map[$key] -gt $prioriteNumber) {
+                $Map[$key] = $prioriteNumber
+            }
         }
         $added++
     }
@@ -3238,9 +3477,10 @@ function Add-PlaniLiaisonRowsFromFile {
         $dateDemande = ''
         $responsable = ''
         $dateResolution = ''
+        $priorite = ''
         foreach ($cell in @($rowNode.SelectNodes('m:c', $ns))) {
             $column = Get-PlaniColumnIndex -CellRef ([string]$cell.GetAttribute('r'))
-            if ($column -ne 1 -and $column -ne 2 -and $column -ne 9 -and $column -ne 11 -and $column -ne 14 -and $column -ne 15 -and $column -ne 18) { continue }
+            if ($column -ne 1 -and $column -ne 2 -and $column -ne 9 -and $column -ne 11 -and $column -ne 13 -and $column -ne 14 -and $column -ne 15 -and $column -ne 18) { continue }
             $type = [string]$cell.GetAttribute('t')
             $valueNode = $cell.SelectSingleNode('m:v', $ns)
             $raw = ''
@@ -3261,11 +3501,12 @@ function Add-PlaniLiaisonRowsFromFile {
             elseif ($column -eq 2) { $order = $text }
             elseif ($column -eq 9) { $problem = $text }
             elseif ($column -eq 11) { $demandeur = $text }
+            elseif ($column -eq 13) { $priorite = $text }
             elseif ($column -eq 14) { $responsable = $text }
             elseif ($column -eq 15) { $dateResolution = $text }
             elseif ($column -eq 18) { $solution = $text }
         }
-        $kept += Add-PlaniLiaisonPoint -Order $order -Problem $problem -Solution $solution -Demandeur $demandeur -DateDemande $dateDemande -Responsable $responsable -DateResolution $dateResolution -Map $Map -Items $Items
+        $kept += Add-PlaniLiaisonPoint -Order $order -Problem $problem -Solution $solution -Demandeur $demandeur -DateDemande $dateDemande -Responsable $responsable -DateResolution $dateResolution -Priorite $priorite -Map $Map -Items $Items
         if ($kept -ge 20000) { break }
     }
 }
@@ -3573,7 +3814,7 @@ function Get-PlaniOpenCommandes {
             # Lecture des cellules comme l'application de test : derniere ligne de
             # chaque colonne (End xlUp), puis les valeurs de la colonne. Aucune copie
             # SaveCopyAs : celle de ce classeur n'est pas un zip OpenXML lisible.
-            $neededColumns = @(1, 2, 9, 11, 14, 15, 18)
+            $neededColumns = @(1, 2, 9, 11, 13, 14, 15, 18)
             $lastRow = 1
             foreach ($columnIndex in $neededColumns) {
                 $columnLast = 1
@@ -3596,6 +3837,7 @@ function Get-PlaniOpenCommandes {
                 $numero = [string]$columnData['2'][$index]
                 $probleme = [string]$columnData['9'][$index]
                 $demandeur = [string]$columnData['11'][$index]
+                $priorite = [string]$columnData['13'][$index]
                 $responsable = [string]$columnData['14'][$index]
                 $dateResolution = [string]$columnData['15'][$index]
                 $solution = [string]$columnData['18'][$index]
@@ -3608,6 +3850,7 @@ function Get-PlaniOpenCommandes {
                     DateDemande = $dateDemande
                     Responsable = $responsable
                     DateResolution = $dateResolution
+                    Priorite = $priorite
                 })
             }
             Write-Information ('lecture Excel : derniere ligne ' + $lastRow + ', ' + $rows.Count + ' ligne(s) avec probleme ou solution.') -InformationAction Continue
@@ -3695,7 +3938,7 @@ function Get-PlaniOpenCommandes {
         }
         foreach ($row in $cellRows) {
             if ($null -eq $row) { continue }
-            [void](Add-PlaniLiaisonPoint -Order ([string]$row.Numero) -Problem ([string]$row.Probleme) -Solution ([string]$row.Solution) -Demandeur ([string]$row.Demandeur) -DateDemande ([string]$row.DateDemande) -Responsable ([string]$row.Responsable) -DateResolution ([string]$row.DateResolution) -Map $map -Items $items)
+            [void](Add-PlaniLiaisonPoint -Order ([string]$row.Numero) -Problem ([string]$row.Probleme) -Solution ([string]$row.Solution) -Demandeur ([string]$row.Demandeur) -DateDemande ([string]$row.DateDemande) -Responsable ([string]$row.Responsable) -DateResolution ([string]$row.DateResolution) -Priorite ([string]$row.Priorite) -Map $map -Items $items)
         }
     }
     catch {
@@ -3795,11 +4038,29 @@ function Write-PlaniPointQaDetails {
             }
             $flag = ''
             if (-not [string]::IsNullOrWhiteSpace([string]$item.Probleme) -and [string]::IsNullOrWhiteSpace([string]$item.Solution) -and [string]::IsNullOrWhiteSpace([string]$item.DateResolution)) {
-                $flag = ' | ouvert, ligne rouge'
+                $niveauFlag = ConvertTo-PlaniOpenLevel $item.Priorite
+                $couleurFlag = 'rouge'
+                if ($niveauFlag -eq 2) { $couleurFlag = 'orange' } elseif ($niveauFlag -ge 3) { $couleurFlag = 'jaune' }
+                $flag = ' | ouvert, ligne ' + $couleurFlag
             }
                     Write-PlaniLog -Text ('  ' + $shown + ' | ' + $dateDemande + ' | ' + $demandeur + ' | ' + $problem + ' | ' + $responsable + ' | ' + $dateResolution + ' | ' + $solution + $flag + ' | ' + $place) -ColorName $color
         }
     }
+}
+
+function Write-PlaniDuree {
+    param([System.Diagnostics.Stopwatch]$Stopwatch)
+
+    if ($null -eq $Stopwatch) { return }
+    $Stopwatch.Stop()
+    $elapsed = $Stopwatch.Elapsed
+    if ($elapsed.TotalMinutes -ge 1) {
+        $text = '{0} min {1:00} s' -f [int][Math]::Floor($elapsed.TotalMinutes), $elapsed.Seconds
+    }
+    else {
+        $text = ([Math]::Round($elapsed.TotalSeconds, 1)).ToString('0.0', [cultureinfo]::GetCultureInfo('fr-FR')) + ' s'
+    }
+    Write-PlaniLog -Text ('Duree du traitement : ' + $text) -ColorName 'Blue'
 }
 
 function Invoke-PlaniMaj {
@@ -3807,6 +4068,7 @@ function Invoke-PlaniMaj {
         return
     }
     $script:PlaniRunning = $true
+    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         $day = [datetime]::Today
         $culture = [cultureinfo]::GetCultureInfo('fr-FR')
@@ -3928,12 +4190,12 @@ function Invoke-PlaniMaj {
         finally {
             $ErrorActionPreference = $planiErrorAction
         }
+        $resumes = Get-PlaniResumeIndex -DataDir $dataDir
         $marcheParVan = Get-PlaniMarcheParVan -Lignes $lignes
-        $pilotRows = Get-PlaniPilotRows -SuiveurParCommande $suiveurParCommande -MarcheParVan $marcheParVan -OpenCommandes $openCommandes -Day $day
+        $pilotRows = Get-PlaniPilotRows -SuiveurParCommande $suiveurParCommande -MarcheParVan $marcheParVan -OpenCommandes $openCommandes -Day $day -Resumes $resumes
         $pilotCount = 0
         if ($null -ne $pilotRows) { $pilotCount = $pilotRows.Count }
         Write-PlaniLog -Text ('Pilot : ' + $pilotCount + ' commande(s) avec une entrée EL après J - 10') -ColorName 'Green'
-        $resumes = Get-PlaniResumeIndex -DataDir $dataDir
         $resumeCount = 0
         if ($null -ne $resumes) { $resumeCount = $resumes.Count }
         Write-PlaniLog -Text ('Résumés Suivi commandes : ' + $resumeCount) -ColorName 'Green'
@@ -3950,6 +4212,7 @@ function Invoke-PlaniMaj {
         [System.IO.File]::WriteAllText($outputFile, $html, $utf8)
         Write-PlaniLog -Text ('Plani_prod.html ecrit : ' + $outputFile) -ColorName 'Green'
         Write-PlaniLog -Text 'Termine.' -ColorName 'Green'
+        Write-PlaniDuree -Stopwatch $stopwatch
     }
     catch {
         $detail = $_.Exception.Message
@@ -3957,6 +4220,7 @@ function Invoke-PlaniMaj {
             $detail = $detail + ' (ligne ' + $_.InvocationInfo.ScriptLineNumber + ')'
         }
         Write-PlaniLog -Text $detail -ColorName 'Red'
+        Write-PlaniDuree -Stopwatch $stopwatch
     }
     finally {
         $script:PlaniRunning = $false
