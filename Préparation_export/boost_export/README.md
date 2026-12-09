@@ -1,4 +1,4 @@
-# boost_export
+﻿# boost_export
 
 Génère un fichier d'export à partir d'un ou deux fichiers **V1**. La colonne 21 est remplie depuis `_DATA\SOPT.zip` (plus de fichiers SOP Excel).
 
@@ -13,6 +13,9 @@ Génère un fichier d'export à partir d'un ou deux fichiers **V1**. La colonne 
    3. doublons restants sur les mêmes colonnes : une seule ligne, **somme** des quantités (colonne 14)
 3. Colonne **20** remplie avec `colonne1_colonne2` (colonne 2 sur 2 chiffres : `8834` + `4` → `8834_04`)
 4. Colonne **21** remplie depuis `_DATA\SOPT.zip` via le Cycle (colonne 5). Le choix d'indice utilise la **date d'application**.
+5. **Base Cycle / Plans** (construite à la lecture, avant Clean-Fic) : les lignes **sans Section** (colonne A vide) qui ont une **ref de plan** (colonne Q) donnent une relation Cycle (colonne E) -> Plans, valeur au format `plan;desc|plan;desc` (colonne Q = plan, colonne R = description, ordre d'apparition, doublons ignorés, `;` et `|` retirés des textes). Exemple : Cycle `5801760327` -> `5802326986;MONTAGE RAMPE ACCES|5802020354;MONTAGE RAMPE UFR`. Ces lignes ne sont pas reprises dans le fichier de sortie.
+6. **Dernière étape** : colonne Q renommée **Evol_plan**, colonne R renommée **Plans** et remplie avec les Plans trouvés pour le Cycle de la ligne (vide si le Cycle n'a pas de plan).
+7. **Liste des plans** : fichier texte `Lst_plans_boost.txt` écrit dans le dossier du fichier de sortie (écrasé à chaque traitement, pas écrit en aperçu) avec toutes les références de plan déposées dans la colonne Plans, une par ligne (retour chariot), sans doublon, dans l'ordre d'apparition.
 
 ## Valeur SOP (colonne 21)
 

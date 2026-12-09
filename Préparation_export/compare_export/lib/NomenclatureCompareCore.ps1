@@ -847,11 +847,16 @@ function Import-XlsxSheetAsRows {
     }
 
     $skippedNoSection = 0
+    $noSectionRows = New-Object System.Collections.Generic.List[object]
     for ($i = $dataStartIndex; $i -lt $allRows.Count; $i++) {
         $rowRaw = $allRows[$i]
         $fields = Normalize-CsvFields -Fields $rowRaw -ExpectedColumnCount $ExpectedColumnCount
         if (Test-NomenclatureSectionBlank -Fields $fields -ColumnIndex $sectionIndex) {
             $skippedNoSection++
+            [void]$noSectionRows.Add([PSCustomObject]@{
+                LineNumber = $i + 1
+                Fields     = $fields
+            })
             continue
         }
         [void]$rows.Add([PSCustomObject]@{
@@ -864,10 +869,11 @@ function Import-XlsxSheetAsRows {
     }
 
     return [PSCustomObject]@{
-        Header   = $header
-        Rows     = $rows
-        Warnings = @($warnings.ToArray())
-        Messages = @($messages.ToArray())
+        Header        = $header
+        Rows          = $rows
+        NoSectionRows = $noSectionRows
+        Warnings      = @($warnings.ToArray())
+        Messages      = @($messages.ToArray())
     }
 }
 
@@ -1553,11 +1559,18 @@ function Import-NomenclatureTable {
         $importMessages = @($import.Messages)
     }
 
+    # Lignes sans Section ecartees a la lecture xlsx (reprises par boost_export pour la base Cycle / Plans)
+    $noSectionRows = @()
+    if ($null -ne $import.PSObject.Properties['NoSectionRows'] -and $null -ne $import.NoSectionRows) {
+        $noSectionRows = $import.NoSectionRows
+    }
+
     return [PSCustomObject]@{
-        Header   = $import.Header
-        Rows     = $rows
-        Warnings = @($import.Warnings)
-        Messages = $importMessages
+        Header        = $import.Header
+        Rows          = $rows
+        NoSectionRows = $noSectionRows
+        Warnings      = @($import.Warnings)
+        Messages      = $importMessages
     }
 }
 
@@ -1674,6 +1687,7 @@ function Merge-NomenclatureInputFiles {
     }
 
     $allRows = New-Object System.Collections.Generic.List[object]
+    $allNoSection = New-Object System.Collections.Generic.List[object]
     $header = $null
 
     for ($i = 0; $i -lt $Paths.Count; $i++) {
@@ -1697,6 +1711,9 @@ function Merge-NomenclatureInputFiles {
         foreach ($row in $import.Rows) {
             [void]$allRows.Add($row)
         }
+        foreach ($row in $import.NoSectionRows) {
+            [void]$allNoSection.Add($row)
+        }
 
         [void]$messages.Add("$fileLabel : $($import.Rows.Count) ligne(s) de données.")
     }
@@ -1705,9 +1722,10 @@ function Merge-NomenclatureInputFiles {
 
     return [PSCustomObject]@{
         Table    = [PSCustomObject]@{
-            Header   = $header
-            Rows     = $allRows
-            Warnings = @()
+            Header        = $header
+            Rows          = $allRows
+            NoSectionRows = $allNoSection
+            Warnings      = @()
         }
         Messages = @($messages.ToArray())
         Warnings = @($warnings.ToArray())

@@ -333,3 +333,6 @@ V331 - Plani : onglet Pilot, case Filtrer les points ouverts et petit tableau Po
 V332 - Plani : onglet Pilot, filtre des points ouverts coche => seul les points ouverts dans le tableau du bas
 V333 - Plani : petit tableau Points BE ouverts, colonnes Niv, Qt, J-5 a J (Entree EL de J a J+5) et < J (Entree EL avant J)
 V334 - Plani : onglet Pilot, clic sur une case du tableau Points BE ouverts => liste des points (commande en 1re colonne) en dessous
+V335 - Plani : onglets EL0, NG0, EG0, heures proches de l'heure d'ouverture en italique souligne au lieu du rouge
+V336 - boost_export : base Cycle/Plans depuis les lignes sans Section (col. A vide, col. Q), colonne Q renommee Evol_plan et colonne R Plans (Plans du Cycle de la ligne)
+V337 - boost_export : fichier Lst_plans_boost.txt a cote du fichier de sortie avec les refs de plan deposees dans la colonne Plans (une par ligne)

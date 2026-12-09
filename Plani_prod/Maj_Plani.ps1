@@ -2633,19 +2633,16 @@ td.heure:not(.veille):not(.suivant) { font-weight: 700; }
 td.heure.veille, td.date.veille { color: rgba(28, 40, 48, 0.5); font-weight: 400; }
 td.date.courant { font-weight: 700; }
 td.heure.suivant { font-weight: 400; }
-td.heure.proche { color: #e06700; font-weight: 700; }
+td.heure.proche { font-style: italic; text-decoration: underline; }
 tr.ouvert td,
 tr.ouvert td.heure.veille,
-tr.ouvert td.date.veille,
-tr.ouvert td.heure.proche { color: #c0392b; }
+tr.ouvert td.date.veille { color: #c0392b; }
 tr.ouvert-2 td,
 tr.ouvert-2 td.heure.veille,
-tr.ouvert-2 td.date.veille,
-tr.ouvert-2 td.heure.proche { color: #e67e00; }
+tr.ouvert-2 td.date.veille { color: #e67e00; }
 tr.ouvert-3 td,
 tr.ouvert-3 td.heure.veille,
-tr.ouvert-3 td.date.veille,
-tr.ouvert-3 td.heure.proche { color: #b89b00; }
+tr.ouvert-3 td.date.veille { color: #b89b00; }
 td.piste, tr:nth-child(even) td.piste { background: #fff4c4; }
 th.piste { background: #fff4c4; color: #1c2830; }
 td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }

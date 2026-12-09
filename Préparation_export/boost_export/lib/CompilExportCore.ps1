@@ -7,6 +7,11 @@ $script:CompilOutputValueColumnIndex = 20 # colonne 21 sortie : SOP
 $script:CompilOutputColumnCount = 21
 $script:CompilCleanFicKeyIndexes = @(0, 1, 2, 3, 4, 6, 8, 9, 11)  # 1,2,3,4,5,7,9,10,12
 $script:CompilQuantityColumnIndex = 13    # colonne 14
+$script:CompilPlanColumnIndex = 16        # colonne 17 (Q) : ref de plan -> renommee Evol_plan
+$script:CompilPlanDescColumnIndex = 17    # colonne 18 (R) : desc du plan -> renommee Plans (Plans du Cycle)
+$script:CompilPlanHeaderName = 'Evol_plan'
+$script:CompilPlansHeaderName = 'Plans'
+$script:CompilPlansListFileName = 'Lst_plans_boost.txt'
 $script:CompilCol20HeaderName = 'SecPos'
 $script:CompilSopHeaderName = 'SOP'
 $script:CompilSopPdfRewriteBase = 'https://ifrann01wbcp02v/Fichier/SOPT/'
@@ -1131,8 +1136,89 @@ function Invoke-CompilCleanFic {
     }
 }
 
-function Invoke-CompilExport {
-    [CmdletBinding()]
+function ConvertTo-CompilPlanText {
+    # Texte sur une ligne, sans les separateurs de la base (; et |)
+    param([AllowNull()][AllowEmptyString()]$Value)
+
+    if ($null -eq $Value) { return '' }
+    $text = [string]$Value
+    $text = $text -replace '[;|\r\n\t]+', ' '
+    $text = $text -replace '\s{2,}', ' '
+    return $text.Trim()
+}
+
+function New-CompilPlanBase {
+    # Base Cycle -> Plans construite avec les lignes sans Section (colonne A vide) qui ont une
+    # ref de plan (colonne Q). Syntaxe de la valeur Plans : "plan;desc|plan;desc|..."
+    # (colonne Q = plan, colonne R = description du plan, ordre d'apparition, doublons ignores).
+    param(
+        [AllowNull()]
+        [AllowEmptyCollection()]
+        $NoSectionRows,
+
+        [AllowNull()]
+        [AllowEmptyCollection()]
+        $TableRows
+    )
+
+    $lists = New-Object 'System.Collections.Generic.Dictionary[string,System.Collections.Generic.List[string]]'
+    $order = New-Object System.Collections.Generic.List[string]
+    $lineCount = 0
+
+    $candidates = New-Object System.Collections.Generic.List[object]
+    if ($null -ne $NoSectionRows) {
+        foreach ($row in $NoSectionRows) {
+            if ($null -ne $row) { [void]$candidates.Add($row) }
+        }
+    }
+    # Fichiers CSV : les lignes sans Section restent dans la table
+    if ($null -ne $TableRows) {
+        foreach ($row in $TableRows) {
+            if ($null -eq $row) { continue }
+            if ([string]::IsNullOrWhiteSpace((Get-CompilFieldText -Fields $row.Fields -Index 0))) {
+                [void]$candidates.Add($row)
+            }
+        }
+    }
+
+    foreach ($row in $candidates) {
+        if (-not [string]::IsNullOrWhiteSpace((Get-CompilFieldText -Fields $row.Fields -Index 0))) { continue }
+        $plan = ConvertTo-CompilPlanText (Get-CompilFieldText -Fields $row.Fields -Index $script:CompilPlanColumnIndex)
+        if ([string]::IsNullOrWhiteSpace($plan)) { continue }
+        $cycle = Get-CompilFieldText -Fields $row.Fields -Index $script:CompilV1IndexColumnIndex
+        if ([string]::IsNullOrWhiteSpace($cycle)) { continue }
+        $desc = ConvertTo-CompilPlanText (Get-CompilFieldText -Fields $row.Fields -Index $script:CompilPlanDescColumnIndex)
+        $entry = $plan + ';' + $desc
+
+        if (-not $lists.ContainsKey($cycle)) {
+            $lists[$cycle] = New-Object System.Collections.Generic.List[string]
+            [void]$order.Add($cycle)
+        }
+        $lineCount++
+        if (-not $lists[$cycle].Contains($entry)) {
+            [void]$lists[$cycle].Add($entry)
+        }
+    }
+
+    $map = @{}
+    $items = New-Object System.Collections.Generic.List[object]
+    foreach ($cycle in $order) {
+        $plans = ($lists[$cycle].ToArray()) -join '|'
+        $map[$cycle] = $plans
+        [void]$items.Add([PSCustomObject]@{
+            Cycle = $cycle
+            Plans = $plans
+        })
+    }
+
+    return [PSCustomObject]@{
+        Map       = $map
+        Items     = $items
+        LineCount = $lineCount
+    }
+}
+
+function Invoke-CompilExport {    [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
         [string[]]$V1Path,
@@ -1186,6 +1272,14 @@ function Invoke-CompilExport {
     foreach ($message in $mergeV1.Messages) { [void]$messages.Add($message) }
     foreach ($warning in $mergeV1.Warnings) { [void]$warnings.Add($warning) }
     $v1Table = $mergeV1.Table
+
+    # Base Cycle / Plans : lignes sans Section (col. A vide) avec une ref de plan (col. Q)
+    $noSectionRows = $null
+    if ($null -ne $v1Table.PSObject.Properties['NoSectionRows']) {
+        $noSectionRows = $v1Table.NoSectionRows
+    }
+    $planBase = New-CompilPlanBase -NoSectionRows $noSectionRows -TableRows $v1Table.Rows
+    [void]$messages.Add("Base Cycle / Plans : $($planBase.Items.Count) cycle(s), $($planBase.LineCount) ligne(s) de plan (lignes sans Section).")
 
     if ($CleanFic) {
         [void]$messages.Add('Clean-Fic active : 1) doublons 1,2,3,4,5,7,9,10,12 / col.20 differente  2) vide col.20  3) somme col.14 positives et negatives a part.')
@@ -1249,6 +1343,9 @@ function Invoke-CompilExport {
     $soptFilled = 0
     $col20Filled = 0
     $noKey = 0
+    $plansFilled = 0
+    $plansRefs = New-Object System.Collections.Generic.List[string]
+    $plansRefsSeen = New-Object 'System.Collections.Generic.HashSet[string]'
 
     foreach ($row in $v1Table.Rows) {
         $outFields = New-Object string[] $script:CompilOutputColumnCount
@@ -1295,12 +1392,27 @@ function Invoke-CompilExport {
             }
         }
 
+        # Derniere etape : colonne R (Plans) = Plans trouves pour le Cycle de la ligne
+        $outFields[$script:CompilPlanDescColumnIndex] = ''
+        $cycleText = $outFields[$script:CompilV1IndexColumnIndex].Trim()
+        if (-not [string]::IsNullOrWhiteSpace($cycleText) -and $planBase.Map.ContainsKey($cycleText)) {
+            $outFields[$script:CompilPlanDescColumnIndex] = [string]$planBase.Map[$cycleText]
+            $plansFilled++
+            foreach ($entry in ([string]$planBase.Map[$cycleText]).Split('|')) {
+                $planRef = $entry.Split(';')[0].Trim()
+                if (-not [string]::IsNullOrWhiteSpace($planRef) -and $plansRefsSeen.Add($planRef)) {
+                    [void]$plansRefs.Add($planRef)
+                }
+            }
+        }
+
         [void]$outputRows.Add([PSCustomObject]@{
             Fields = $outFields
         })
     }
 
     [void]$messages.Add("Colonne 20 (col1_col2) : $col20Filled / $($v1Table.Rows.Count).")
+    [void]$messages.Add("Colonne R (Plans) renseignee : $plansFilled / $($v1Table.Rows.Count).")
     [void]$messages.Add("Lignes V1 appariees SOP : $matched / $($v1Table.Rows.Count).")
     if ($SoptComplement) {
         [void]$messages.Add("Colonne 21 completee via SOPT.zip : $soptFilled / $($v1Table.Rows.Count).")
@@ -1330,6 +1442,7 @@ function Invoke-CompilExport {
             Messages   = $messages.ToArray()
             PreviewOnly = $true
             CleanFic   = [bool]$CleanFic
+            PlanBase   = $planBase
         }
     }
 
@@ -1353,11 +1466,22 @@ function Invoke-CompilExport {
     }
     $outputHeader[$script:CompilCol20ColumnIndex] = $script:CompilCol20HeaderName
     $outputHeader[$script:CompilOutputValueColumnIndex] = $script:CompilSopHeaderName
+    $outputHeader[$script:CompilPlanColumnIndex] = $script:CompilPlanHeaderName
+    $outputHeader[$script:CompilPlanDescColumnIndex] = $script:CompilPlansHeaderName
 
     Export-XlsxSheetFromRows -Path $resolvedOutput -Header $outputHeader `
         -Rows $outputRows -ColumnCount $script:CompilOutputColumnCount `
         -ProgressCallback $ProgressCallback
     [void]$messages.Add("Fichier écrit : $resolvedOutput ($rowCount ligne(s)).")
+
+    # Liste des refs de plan deposees dans la colonne Plans (une par ligne), a cote du fichier de sortie
+    $plansListPath = Join-Path ([System.IO.Path]::GetDirectoryName($resolvedOutput)) $script:CompilPlansListFileName
+    $plansListText = ''
+    if ($plansRefs.Count -gt 0) {
+        $plansListText = ($plansRefs.ToArray() -join [Environment]::NewLine) + [Environment]::NewLine
+    }
+    [System.IO.File]::WriteAllText($plansListPath, $plansListText, (New-Object System.Text.UTF8Encoding($false)))
+    [void]$messages.Add("Liste des plans : $($plansRefs.Count) ref(s) -> $plansListPath")
     Invoke-CleanupProgress -Callback $ProgressCallback -Message ("Fichier ecrit : {0} ({1} ligne(s))" -f $resolvedOutput, $rowCount)
 
     return [PSCustomObject]@{
@@ -1372,5 +1496,8 @@ function Invoke-CompilExport {
         Messages    = $messages.ToArray()
         PreviewOnly = $false
         CleanFic    = [bool]$CleanFic
+        PlanBase    = $planBase
+        PlansListPath = $plansListPath
+        PlansRefs   = $plansRefs.ToArray()
     }
 }
