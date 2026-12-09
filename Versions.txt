@@ -336,3 +336,4 @@ V334 - Plani : onglet Pilot, clic sur une case du tableau Points BE ouverts => l
 V335 - Plani : onglets EL0, NG0, EG0, heures proches de l'heure d'ouverture en italique souligne au lieu du rouge
 V336 - boost_export : base Cycle/Plans depuis les lignes sans Section (col. A vide, col. Q), colonne Q renommee Evol_plan et colonne R Plans (Plans du Cycle de la ligne)
 V337 - boost_export : fichier Lst_plans_boost.txt a cote du fichier de sortie avec les refs de plan deposees dans la colonne Plans (une par ligne)
+V338 - Plani : onglet Pilot, J ecoules superieur a 5 en gras sur fond jaune dans le tableau des problemes

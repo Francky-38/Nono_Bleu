@@ -2667,6 +2667,8 @@ td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
 .rapport table.liaison td.responsable { width: 12%; white-space: nowrap; }
 .rapport table.liaison td.date { width: 12%; white-space: nowrap; }
 .rapport table.liaison td.ecoules { width: 7%; }
+.rapport table.liaison td.ecoules.retard,
+.rapport table.liaison tr:nth-child(even) td.ecoules.retard { font-weight: 700; background: #ffe56a; }
 .rapport table.liaison tr.sans-solution td { color: #e57373; }
 .rapport table.liaison tr.sans-solution.p2 td { color: #f0a030; }
 .rapport table.liaison tr.sans-solution.p3 td { color: #c9a800; }
@@ -2747,6 +2749,10 @@ $($panels.ToString())
     var aujourdhui = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
     var demande = Date.UTC(aa, mm - 1, jj);
     return String(Math.round((aujourdhui - demande) / 86400000));
+  }
+  function marquerJoursEcoules(cell) {
+    var n = parseInt(String(cell.textContent || '').replace(/^\s+|\s+$/g, ''), 10);
+    if (!isNaN(n) && n > 5) cell.className += (cell.className ? ' ' : '') + 'retard';
   }
   function dateDuJour() {
     var now = new Date();
@@ -2956,6 +2962,7 @@ $($panels.ToString())
       var joursCell = document.createElement('td');
       joursCell.className = 'date ecoules';
       joursCell.textContent = joursEcoules(lignes[r].dateDemande);
+      if (zone.id === 'rapport-PILOT') marquerJoursEcoules(joursCell);
       var demandeurCell = document.createElement('td');
       demandeurCell.className = 'demandeur';
       demandeurCell.textContent = lignes[r].demandeur || '';
@@ -3178,6 +3185,7 @@ $($panels.ToString())
         var td = document.createElement('td');
         if (classes[v]) td.className = classes[v];
         td.textContent = valeurs[v];
+        if ((classes[v] || '').indexOf('ecoules') >= 0) marquerJoursEcoules(td);
         tr.appendChild(td);
       }
       body.appendChild(tr);
