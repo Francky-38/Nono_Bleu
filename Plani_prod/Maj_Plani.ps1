@@ -2500,14 +2500,20 @@ function New-PlaniPilotPanel {
         return '<p class="wip">Aucune commande avec une entrée EL après J - 10.</p>'
     }
     $head = ''
+    $indexEntete = 0
     foreach ($label in @('1er VAN', 'Marché', 'Commande', 'Modèle', 'Entrée EL', 'J±')) {
-        $head += '<th>' + (ConvertTo-PlaniHtmlText $label) + '</th>'
+        $head += '<th>' + (ConvertTo-PlaniHtmlText $label)
+        if ($indexEntete -lt 3) {
+            $head += '<input class="filtre-col" type="text" data-col="' + $indexEntete + '" size="1" aria-label="Filtrer ' + (ConvertTo-PlaniHtmlText $label) + '" autocomplete="off">'
+        }
+        $head += '</th>'
+        $indexEntete++
     }
     $stats = Get-PlaniPilotPointStats -Rows $Rows -LiaisonItems $LiaisonItems -Day $Day
     $totalQt = [int]$stats[1].Qt + [int]$stats[2].Qt + [int]$stats[3].Qt
     $totalProche = [int]$stats[1].Proche + [int]$stats[2].Proche + [int]$stats[3].Proche
     $totalPasse = [int]$stats[1].Passe + [int]$stats[2].Passe + [int]$stats[3].Passe
-    $statsHtml = '<table class="pilot-stats"><thead><tr><th colspan="4">Points BE ouverts</th></tr><tr><th>Niv<input class="filtre-col" type="text" data-col="0" size="1" aria-label="Filtrer Niv" autocomplete="off"></th><th>Qt<input class="filtre-col" type="text" data-col="1" size="1" aria-label="Filtrer Qt" autocomplete="off"></th><th>J-5 &agrave; J<input class="filtre-col" type="text" data-col="2" size="1" aria-label="Filtrer J-5 &agrave; J" autocomplete="off"></th><th>&lt; J</th></tr></thead><tbody>'
+    $statsHtml = '<table class="pilot-stats"><thead><tr><th colspan="4">Points BE ouverts</th></tr><tr><th>Niv</th><th>Qt</th><th>J-5 &agrave; J</th><th>&lt; J</th></tr></thead><tbody>'
     foreach ($niveau in 1, 2, 3) {
         $statsHtml += '<tr><td class="niv" data-niv="' + $niveau + '" data-col="qt">' + $niveau + '</td><td data-niv="' + $niveau + '" data-col="qt">' + [int]$stats[$niveau].Qt + '</td><td data-niv="' + $niveau + '" data-col="proche">' + [int]$stats[$niveau].Proche + '</td><td data-niv="' + $niveau + '" data-col="passe">' + [int]$stats[$niveau].Passe + '</td></tr>'
     }
@@ -2684,7 +2690,7 @@ table.pilot-stats td { cursor: pointer; }
 table.pilot-stats td:hover { background: #fff3c4; }
 table.pilot-stats td.sel { outline: 2px solid #1f4e5f; outline-offset: -2px; background: #fff3c4; }
 table.pilot-stats tr.total td { border-top: 2px solid #1f4e5f; }
-table.pilot-stats th input.filtre-col { display: block; box-sizing: border-box; width: 100%; min-width: 0; margin: 3px 0 0; padding: 0 3px; height: 16px; border: 1px solid #c5d0d4; border-radius: 2px; background: #fff; color: #1c2830; font-family: Segoe UI, sans-serif; font-size: 11px; font-weight: 400; line-height: 14px; }
+#ligne-PILOT .grille th input.filtre-col { display: block; box-sizing: border-box; width: 100%; min-width: 0; margin: 3px 0 0; padding: 0 3px; height: 16px; border: 1px solid #c5d0d4; border-radius: 2px; background: #fff; color: #1c2830; font-family: Segoe UI, sans-serif; font-size: 11px; font-weight: 400; line-height: 14px; }
 #ligne-PILOT .rapport { width: 100%; }
 </style>
 </head>
@@ -3236,23 +3242,29 @@ $($panels.ToString())
       if (ecart <= 30) el.className += (el.className ? ' ' : '') + 'proche';
     }
   }
-  function appliquerFiltresStats() {
-    var table = document.querySelector('#ligne-PILOT table.pilot-stats');
+  var filtreOuverts = document.getElementById('filtre-ouverts');
+  function appliquerFiltresGrille() {
+    var table = document.querySelector('#ligne-PILOT .grille table');
     if (!table) return;
-    var inputs = table.querySelectorAll('input.filtre-col');
+    var inputs = table.querySelectorAll('thead input.filtre-col');
+    var seulementOuverts = filtreOuverts && filtreOuverts.checked;
     var lignes = table.querySelectorAll('tbody > tr');
     for (var q = 0; q < lignes.length; q++) {
+      var ligne = lignes[q];
       var masquer = false;
-      for (var i = 0; i < inputs.length; i++) {
-        var voulu = String(inputs[i].value || '').replace(/^\s+|\s+$/g, '').toLowerCase();
-        if (!voulu) continue;
-        var col = parseInt(inputs[i].getAttribute('data-col'), 10);
-        if (isNaN(col)) continue;
-        var cell = lignes[q].children[col];
-        var valeur = cell ? String(cell.textContent || '').toLowerCase() : '';
-        if (valeur.indexOf(voulu) < 0) { masquer = true; break; }
+      if (seulementOuverts && (' ' + ligne.className + ' ').indexOf(' ouvert ') < 0) masquer = true;
+      if (!masquer) {
+        for (var i = 0; i < inputs.length; i++) {
+          var voulu = String(inputs[i].value || '').replace(/^\s+|\s+$/g, '').toLowerCase();
+          if (!voulu) continue;
+          var col = parseInt(inputs[i].getAttribute('data-col'), 10);
+          if (isNaN(col)) continue;
+          var cell = ligne.children[col];
+          var valeur = cell ? String(cell.textContent || '').toLowerCase() : '';
+          if (valeur.indexOf(voulu) < 0) { masquer = true; break; }
+        }
       }
-      lignes[q].style.display = masquer ? 'none' : '';
+      ligne.style.display = masquer ? 'none' : '';
     }
   }
   var panneauPilot = document.getElementById('ligne-PILOT');
@@ -3261,23 +3273,18 @@ $($panels.ToString())
       var cible = ev.target || ev.srcElement;
       if (!cible || (cible.className || '').indexOf('filtre-col') < 0) return;
       var table = tableDe(cible);
-      if (!table || (table.className || '').indexOf('pilot-stats') < 0) return;
-      appliquerFiltresStats();
+      if (!table || (table.className || '').indexOf('pilot-stats') >= 0) return;
+      appliquerFiltresGrille();
     });
-    var corpsStats = panneauPilot.querySelector('table.pilot-stats tbody');
-    if (corpsStats && window.MutationObserver) {
-      new MutationObserver(function () { appliquerFiltresStats(); }).observe(corpsStats, { childList: true });
+    var corpsGrille = panneauPilot.querySelector('.grille tbody');
+    if (corpsGrille && window.MutationObserver) {
+      new MutationObserver(function () { appliquerFiltresGrille(); }).observe(corpsGrille, { childList: true });
     }
-    appliquerFiltresStats();
+    appliquerFiltresGrille();
   }
-  var filtreOuverts = document.getElementById('filtre-ouverts');
   if (filtreOuverts) {
     filtreOuverts.addEventListener('change', function () {
-      var lignesPilot = document.querySelectorAll('#ligne-PILOT .grille tbody > tr');
-      for (var q = 0; q < lignesPilot.length; q++) {
-        var ouvert = (' ' + lignesPilot[q].className + ' ').indexOf(' ouvert ') >= 0;
-        lignesPilot[q].style.display = (filtreOuverts.checked && !ouvert) ? 'none' : '';
-      }
+      appliquerFiltresGrille();
       if (derniereCellulePilot && derniereCellulePilot.parentNode && derniereCellulePilot.parentNode.style.display !== 'none') afficher(derniereCellulePilot);
     });
   }
