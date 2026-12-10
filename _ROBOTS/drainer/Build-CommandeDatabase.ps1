@@ -9,6 +9,7 @@ param(
     [string]$RootFolderLarge,
     [string]$MethodeFolder,
     [string]$PilotagePath,
+    [string]$CidPath,
     [string]$ExportClientPath,
     [string]$OutputPath,
     [switch]$Force
@@ -44,6 +45,9 @@ if ([string]::IsNullOrWhiteSpace($MethodeFolder)) {
 if ([string]::IsNullOrWhiteSpace($PilotagePath)) {
     $PilotagePath = $script:CommandeDefaults.PilotagePath
 }
+if ([string]::IsNullOrWhiteSpace($CidPath)) {
+    $CidPath = $script:CommandeDefaults.CidPath
+}
 if ([string]::IsNullOrWhiteSpace($ExportClientPath)) {
     $ExportClientPath = $script:CommandeDefaults.ExportClientPath
 }
@@ -64,7 +68,7 @@ if ((Test-Path -LiteralPath $zipPath) -and -not $Force) {
 }
 
 $database = Invoke-CommandeDatabaseRegeneration -RootFolder $resolvedRoot -RootFolderLarge $RootFolderLarge `
-    -ZipPath $zipPath -MethodeFolder $MethodeFolder -PilotagePath $PilotagePath -ExportClientPath $ExportClientPath
+    -ZipPath $zipPath -MethodeFolder $MethodeFolder -PilotagePath $PilotagePath -CidPath $CidPath -ExportClientPath $ExportClientPath
 
 Write-Host "Commandes indexées : $($database.CommandeCount)" -ForegroundColor DarkCyan
 Write-Host "Archive : $zipPath" -ForegroundColor DarkCyan

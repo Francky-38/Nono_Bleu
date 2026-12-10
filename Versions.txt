@@ -339,3 +339,5 @@ V337 - boost_export : fichier Lst_plans_boost.txt a cote du fichier de sortie av
 V338 - Plani : onglet Pilot, J ecoules superieur a 5 en gras sur fond jaune dans le tableau des problemes
 V339 - Plani : onglet Pilot, filtres texte sur les 3 premieres colonnes du premier tableau (Points BE ouverts)
 V340 - Plani : filtres deplaces du tableau Points BE ouverts vers 1er VAN, Marche et Commande
+V341 - Drainer commandes : fichier CID (onglet Elec) pour RM_Elec et Entree EL si vide (lundi de la semaine G/H), RM Elec dans le detail suivi-commandes et les tableaux Plani
+V342 - Plani : decoration de Noel (guirlande clignotante, neige, sapin et pere Noel dans le titre) du 1er decembre au 6 janvier

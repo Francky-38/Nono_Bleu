@@ -449,7 +449,20 @@ $browsePilotageButton.Location = New-Object System.Drawing.Point(670, 124)
 $browsePilotageButton.Size = New-Object System.Drawing.Size(90, 27)
 [void]$tabCommandes.Controls.Add($browsePilotageButton)
 
-$exportClientBox = Add-LabeledControl -Parent $tabCommandes -LabelText 'Export clients :' -Top 160 -BuildControl {
+$cidBox = Add-LabeledControl -Parent $tabCommandes -LabelText 'Fichier CID :' -Top 160 -BuildControl {
+    $t = New-Object System.Windows.Forms.TextBox
+    $t.Width = 480
+    $t.Text = [string]$script:CommandeDefaults.CidPath
+    $t
+}
+$script:AppToolTip.SetToolTip($cidBox, 'SUIVI des CID (.xlsm), onglet Elec : colonne A = RM Elec, C = n° de commande sans SA, G = année et H = semaine (Entrée EL = lundi de cette semaine, si elle est vide).')
+$browseCidButton = New-Object System.Windows.Forms.Button
+$browseCidButton.Text = 'Parcourir...'
+$browseCidButton.Location = New-Object System.Drawing.Point(670, 160)
+$browseCidButton.Size = New-Object System.Drawing.Size(90, 27)
+[void]$tabCommandes.Controls.Add($browseCidButton)
+
+$exportClientBox = Add-LabeledControl -Parent $tabCommandes -LabelText 'Export clients :' -Top 196 -BuildControl {
     $t = New-Object System.Windows.Forms.TextBox
     $t.Width = 480
     $t.Text = [string]$script:CommandeDefaults.ExportClientPath
@@ -458,7 +471,7 @@ $exportClientBox = Add-LabeledControl -Parent $tabCommandes -LabelText 'Export c
 $script:AppToolTip.SetToolTip($exportClientBox, 'CSV : colonne A = VAN, C = client, F = VP, H = numéro de commande sans SA.')
 $browseExportClientButton = New-Object System.Windows.Forms.Button
 $browseExportClientButton.Text = 'Parcourir...'
-$browseExportClientButton.Location = New-Object System.Drawing.Point(670, 160)
+$browseExportClientButton.Location = New-Object System.Drawing.Point(670, 196)
 $browseExportClientButton.Size = New-Object System.Drawing.Size(90, 27)
 [void]$tabCommandes.Controls.Add($browseExportClientButton)
 
@@ -469,7 +482,7 @@ else {
     Get-DefaultCommandeDataZipPath
 }
 
-$zipBox = Add-LabeledControl -Parent $tabCommandes -LabelText 'Sortie (_DATA) :' -Top 196 -BuildControl {
+$zipBox = Add-LabeledControl -Parent $tabCommandes -LabelText 'Sortie (_DATA) :' -Top 232 -BuildControl {
     $t = New-Object System.Windows.Forms.TextBox
     $t.Width = 480
     $t.Text = $defaultZip
@@ -477,37 +490,37 @@ $zipBox = Add-LabeledControl -Parent $tabCommandes -LabelText 'Sortie (_DATA) :'
 }
 $browseZipButton = New-Object System.Windows.Forms.Button
 $browseZipButton.Text = 'Parcourir...'
-$browseZipButton.Location = New-Object System.Drawing.Point(670, 196)
+$browseZipButton.Location = New-Object System.Drawing.Point(670, 232)
 $browseZipButton.Size = New-Object System.Drawing.Size(90, 27)
 [void]$tabCommandes.Controls.Add($browseZipButton)
 
-$null = Add-NonoLogoBox -Parent $tabCommandes -Top 228
+$null = Add-NonoLogoBox -Parent $tabCommandes -Top 264
 
 $infoCommandes = New-Object System.Windows.Forms.Label
-$infoCommandes.Text = 'Ramasse les paires Definition / Fiche, ajoute les commandes méthodes absentes depuis le CSV clients, puis lit le suiveur de marché, le RA BE et l''Assistant BE dans le fichier pilotage.'
+$infoCommandes.Text = 'Ramasse les paires Definition / Fiche, ajoute les commandes méthodes absentes depuis le CSV clients, puis lit le suiveur de marché, le RA BE et l''Assistant BE dans le fichier pilotage, le RM Elec (et l''Entrée EL si elle est vide) dans le fichier CID.'
 $infoCommandes.AutoSize = $false
 $infoCommandes.Width = 640
 $infoCommandes.Height = 36
-$infoCommandes.Location = New-Object System.Drawing.Point(16, 236)
+$infoCommandes.Location = New-Object System.Drawing.Point(16, 272)
 [void]$tabCommandes.Controls.Add($infoCommandes)
 
 $runCommandesButton = New-Object System.Windows.Forms.Button
 $runCommandesButton.Text = 'Lancer le ramassage'
-$runCommandesButton.Location = New-Object System.Drawing.Point(16, 280)
+$runCommandesButton.Location = New-Object System.Drawing.Point(16, 316)
 $runCommandesButton.Size = New-Object System.Drawing.Size(754, 32)
 $runCommandesButton.BackColor = [System.Drawing.Color]::LightBlue
 [void]$tabCommandes.Controls.Add($runCommandesButton)
 
 $logCommandesLabel = New-Object System.Windows.Forms.Label
 $logCommandesLabel.Text = 'Journal :'
-$logCommandesLabel.Location = New-Object System.Drawing.Point(16, 324)
+$logCommandesLabel.Location = New-Object System.Drawing.Point(16, 360)
 $logCommandesLabel.AutoSize = $true
 [void]$tabCommandes.Controls.Add($logCommandesLabel)
 
 $logCommandes = New-Object System.Windows.Forms.RichTextBox
 $logCommandes.ReadOnly = $true
-$logCommandes.Location = New-Object System.Drawing.Point(16, 346)
-$logCommandes.Size = New-Object System.Drawing.Size(754, 208)
+$logCommandes.Location = New-Object System.Drawing.Point(16, 382)
+$logCommandes.Size = New-Object System.Drawing.Size(754, 172)
 $logCommandes.Font = New-Object System.Drawing.Font('Consolas', 9)
 $logCommandes.BackColor = [System.Drawing.Color]::White
 [void]$tabCommandes.Controls.Add($logCommandes)
@@ -516,12 +529,14 @@ Register-BusyControl $folderBox
 Register-BusyControl $folderLargeBox
 Register-BusyControl $methodeBox
 Register-BusyControl $pilotageBox
+Register-BusyControl $cidBox
 Register-BusyControl $exportClientBox
 Register-BusyControl $zipBox
 Register-BusyControl $browseFolderButton
 Register-BusyControl $browseFolderLargeButton
 Register-BusyControl $browseMethodeButton
 Register-BusyControl $browsePilotageButton
+Register-BusyControl $browseCidButton
 Register-BusyControl $browseExportClientButton
 Register-BusyControl $browseZipButton
 Register-BusyControl $runCommandesButton
@@ -567,6 +582,20 @@ $browsePilotageButton.Add_Click({
     if ($d.ShowDialog() -eq 'OK') { $pilotageBox.Text = $d.FileName }
 })
 
+$browseCidButton.Add_Click({
+    $d = New-Object System.Windows.Forms.OpenFileDialog
+    $d.Filter = 'Classeur Excel (*.xlsm;*.xlsx)|*.xlsm;*.xlsx'
+    $d.Title = 'Fichier CID (SUIVI des CID)'
+    if (-not [string]::IsNullOrWhiteSpace($cidBox.Text)) {
+        $dir = Split-Path -Parent $cidBox.Text
+        if (-not [string]::IsNullOrWhiteSpace($dir) -and (Test-Path -LiteralPath $dir -PathType Container)) {
+            $d.InitialDirectory = $dir
+        }
+        $d.FileName = [System.IO.Path]::GetFileName($cidBox.Text)
+    }
+    if ($d.ShowDialog() -eq 'OK') { $cidBox.Text = $d.FileName }
+})
+
 $browseExportClientButton.Add_Click({
     $d = New-Object System.Windows.Forms.OpenFileDialog
     $d.Filter = 'Export clients (*.csv)|*.csv|Tous les fichiers (*.*)|*.*'
@@ -595,6 +624,7 @@ $runCommandesButton.Add_Click({
     $rootLarge = $folderLargeBox.Text.Trim()
     $methode = $methodeBox.Text.Trim()
     $pilotage = $pilotageBox.Text.Trim()
+    $cid = $cidBox.Text.Trim()
     $exportClient = $exportClientBox.Text.Trim()
     $zipPath = $zipBox.Text.Trim()
 
@@ -621,7 +651,7 @@ $runCommandesButton.Add_Click({
 
         $database = Invoke-WithGuiHostLog -LogBox $logCommandes -Action {
             Invoke-CommandeDatabaseRegeneration -RootFolder $root -RootFolderLarge $rootLarge `
-                -ZipPath $zipPath -MethodeFolder $methode -PilotagePath $pilotage -ExportClientPath $exportClient
+                -ZipPath $zipPath -MethodeFolder $methode -PilotagePath $pilotage -CidPath $cid -ExportClientPath $exportClient
         }
         if ($null -eq $database) {
             throw 'Ramassage commandes : aucun resultat retourne.'

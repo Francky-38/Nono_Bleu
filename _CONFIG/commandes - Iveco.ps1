@@ -7,6 +7,7 @@ $Config = @{
     RootFolderLarge = 'X:\PUBLIC\ETUDES\MARCHE_BUS\SUIVI RESEAUX'
     MethodeFolder   = 'X:\PUBLIC\FAB\AIDE_BUS'
     PilotagePath     = 'https://ivecogroup.sharepoint.com/sites/INDICATEURSPilotages/Documents partages/Rédacteurs technique/SAISIE_Pilotages.xlsm'
+    CidPath          = 'X:\PUBLIC\FAB\AIDE_BUS\ZZZ SUIVI AGO\Pilotage CID 2026\SUIVI des CID 2026 .xlsm'
     ExportClientPath = ''
     ZipPath          = 'C:\Users\F88109A\OneDrive - Iveco Group\Documents\Dev\Nono_bleu\_DATA\commandes-db.zip'
 }

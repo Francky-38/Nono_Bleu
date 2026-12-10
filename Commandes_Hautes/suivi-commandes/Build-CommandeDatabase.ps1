@@ -11,6 +11,7 @@ param(
     [string]$MethodeFolder,
 
     [string]$PilotagePath,
+    [string]$CidPath,
 
     [string]$ExportClientPath,
 
@@ -40,6 +41,9 @@ if ([string]::IsNullOrWhiteSpace($MethodeFolder)) {
 if ([string]::IsNullOrWhiteSpace($PilotagePath)) {
     $PilotagePath = $script:CommandeDefaults.PilotagePath
 }
+if ([string]::IsNullOrWhiteSpace($CidPath)) {
+    $CidPath = $script:CommandeDefaults.CidPath
+}
 if ([string]::IsNullOrWhiteSpace($ExportClientPath)) {
     $ExportClientPath = $script:CommandeDefaults.ExportClientPath
 }
@@ -48,7 +52,7 @@ if ([string]::IsNullOrWhiteSpace($RootFolderLarge)) {
     $RootFolderLarge = $script:CommandeDefaults.RootFolderLarge
 }
 
-$database = Invoke-CommandeDatabaseRegeneration -RootFolder $resolvedRoot -RootFolderLarge $RootFolderLarge -ZipPath $zipPath -MethodeFolder $MethodeFolder -PilotagePath $PilotagePath -ExportClientPath $ExportClientPath
+$database = Invoke-CommandeDatabaseRegeneration -RootFolder $resolvedRoot -RootFolderLarge $RootFolderLarge -ZipPath $zipPath -MethodeFolder $MethodeFolder -PilotagePath $PilotagePath -CidPath $CidPath -ExportClientPath $ExportClientPath
 $database.Messages | ForEach-Object { Write-Host $_ }
 
 Write-Host "Commandes indexées : $($database.CommandeCount)"

@@ -10,6 +10,11 @@ Robot PowerShell qui regroupe les ramasses de données :
 | **RefServeur Locale** | `datadoc_L.ps1` | `_DATA\RefServeur_L.zip` |
 | **SOPT** | `sopt.ps1` | `_DATA\SOPT.zip` |
 
+## Onglet Commandes : fichiers lus
+
+- **Fichier pilotage** (`PilotagePath`) : suiveur de marché, RA BE, Assistant BE, Entrée EL.
+- **Fichier CID** (`CidPath`, `SUIVI des CID 2026.xlsm`), onglet `Elec` : colonne A = **RM_Elec** (champ `RmElec`, repris dans le détail de suivi-commandes et dans les tableaux de Plani_prod), colonne C = n° de commande (sans SA). Si l'**Entrée EL** est vide après lecture du pilotage, elle est complétée avec le **lundi** de la semaine donnée par la colonne G (année) et la colonne H (semaine ISO).
+
 ## Lancement
 
 ```bat
