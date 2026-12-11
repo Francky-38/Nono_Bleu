@@ -2480,7 +2480,8 @@ function New-PlaniPilotPanel {
     param(
         $Rows,
         [datetime]$Day = ([datetime]::Today),
-        $LiaisonItems = $null
+        $LiaisonItems = $null,
+        [string]$EchangeLogoDataUri = ''
     )
 
     $body = New-Object System.Text.StringBuilder
@@ -2536,8 +2537,22 @@ function New-PlaniPilotPanel {
         $statsHtml += '<tr><td class="niv" data-niv="' + $niveau + '" data-col="qt">' + $niveau + '</td><td data-niv="' + $niveau + '" data-col="qt">' + [int]$stats[$niveau].Qt + '</td><td data-niv="' + $niveau + '" data-col="proche">' + [int]$stats[$niveau].Proche + '</td><td data-niv="' + $niveau + '" data-col="passe">' + [int]$stats[$niveau].Passe + '</td></tr>'
     }
     $statsHtml += '<tr class="total"><td class="niv" data-niv="TT" data-col="qt">TT</td><td data-niv="TT" data-col="qt">' + $totalQt + '</td><td data-niv="TT" data-col="proche">' + $totalProche + '</td><td data-niv="TT" data-col="passe">' + $totalPasse + '</td></tr></tbody></table>'
-    $filtreHtml = '<div class="pilot-filtre"><label><input type="checkbox" id="filtre-ouverts"> Filtre les points ouverts</label>' + $statsHtml + '</div>'
+    $logoEchangeHtml = ''
+    if (-not [string]::IsNullOrWhiteSpace($EchangeLogoDataUri)) {
+        $lienEchange = 'https://ivecogroup.sharepoint.com/:x:/r/sites/TableaudeliaisonEPMBEHS2/Shared%20Documents/EPM_BE/Tableau%20de%20liaison%20EPM%20%26%20BE%20HS.xlsm?d=w044e446d8a13404c8c4724bd01af861c&csf=1&web=1&e=3byWqu'
+        $titreEchange = 'Tableau de liaison EPM & BE HS'
+        $logoEchangeHtml = '<a class="lien-echange" href="' + (ConvertTo-PlaniHtmlText $lienEchange) + '" target="_blank" rel="noopener noreferrer" title="' + (ConvertTo-PlaniHtmlText $titreEchange) + '"><img alt="' + (ConvertTo-PlaniHtmlText $titreEchange) + '" src="' + $EchangeLogoDataUri + '"></a>'
+    }
+    $filtreHtml = '<div class="pilot-filtre"><label><input type="checkbox" id="filtre-ouverts"> Filtre les points ouverts</label>' + $statsHtml + $logoEchangeHtml + '</div>'
     return '<div class="wrap pilot"><div class="pilot-haut">' + $filtreHtml + '<div class="grille"><table><thead><tr>' + $head + '</tr></thead><tbody>' + $body.ToString() + '</tbody></table></div></div><section class="rapport" id="rapport-PILOT"><p class="vide">Cliquez sur une cellule pour afficher la commande.</p></section></div>'
+}
+
+function Get-PlaniPngDataUri {
+    param([string]$Path)
+
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    return ('data:image/png;base64,' + [Convert]::ToBase64String($bytes))
 }
 
 function Get-PlaniLogoDataUri {
@@ -2566,7 +2581,8 @@ function New-PlaniProdHtml {
         $LiaisonItems,
         $PilotRows,
         $Resumes,
-        [string]$LogoDataUri = ''
+        [string]$LogoDataUri = '',
+        [string]$EchangeLogoDataUri = ''
     )
 
     $logoHtml = ''
@@ -2596,7 +2612,7 @@ function New-PlaniProdHtml {
     $panels = New-Object System.Text.StringBuilder
     [void]$tabs.Append('<button type="button" class="tab on" role="tab" data-ligne="PILOT" aria-selected="true">Pilot</button>')
     [void]$panels.Append('<section id="ligne-PILOT" class="panel on" role="tabpanel">')
-    [void]$panels.Append((New-PlaniPilotPanel -Rows $PilotRows -Day $Day -LiaisonItems $LiaisonItems))
+    [void]$panels.Append((New-PlaniPilotPanel -Rows $PilotRows -Day $Day -LiaisonItems $LiaisonItems -EchangeLogoDataUri $EchangeLogoDataUri))
     [void]$panels.Append('</section>')
     foreach ($ligne in $lignesOrdonnees) {
         $suffix = [string]$ligne.Suffix
@@ -2701,6 +2717,8 @@ td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
 .pilot-filtre { flex: none; }
 .pilot-filtre label { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 4px 8px; font-size: 13px; background: #fff; border: 1px solid #e4dccb; white-space: nowrap; cursor: pointer; }
 table.pilot-stats { width: 100%; }
+.pilot-filtre a.lien-echange { display: flex; justify-content: center; margin: 8px 0 0; }
+.pilot-filtre a.lien-echange img { display: block; width: 48px; height: 48px; }
 table.pilot-stats th { position: static; }
 table.pilot-stats td { text-align: center; font-weight: 700; font-size: 13px; }
 table.pilot-stats td.niv { background: #e9ecee; }
@@ -4327,8 +4345,15 @@ function Invoke-PlaniMaj {
         else {
             Write-PlaniLog -Text 'Logo intégré à la page.' -ColorName 'Green'
         }
+        $echangeLogoUri = Get-PlaniPngDataUri -Path (Join-Path $scriptDir 'logo_echange.png')
+        if ([string]::IsNullOrWhiteSpace($echangeLogoUri)) {
+            Write-PlaniLog -Text ('Logo liaison absent : déposez logo_echange.png dans ' + $scriptDir) -ColorName 'Gold'
+        }
+        else {
+            Write-PlaniLog -Text 'Logo liaison intégré à la page.' -ColorName 'Green'
+        }
         Write-PlaniLog -Text 'Ecriture du HTML...'
-        $html = New-PlaniProdHtml -CommandeParVp $commandeParVp -SuiveurParCommande $suiveurParCommande -Modeles $modeles -Lignes $lignes -Day $day -OpenCommandes $openCommandes -LiaisonItems $liaison.Items -PilotRows $pilotRows -Resumes $resumes -LogoDataUri $logoDataUri
+        $html = New-PlaniProdHtml -CommandeParVp $commandeParVp -SuiveurParCommande $suiveurParCommande -Modeles $modeles -Lignes $lignes -Day $day -OpenCommandes $openCommandes -LiaisonItems $liaison.Items -PilotRows $pilotRows -Resumes $resumes -LogoDataUri $logoDataUri -EchangeLogoDataUri $echangeLogoUri
         $utf8 = New-Object System.Text.UTF8Encoding $true
         [System.IO.File]::WriteAllText($outputFile, $html, $utf8)
         Write-PlaniLog -Text ('Plani_prod.html ecrit : ' + $outputFile) -ColorName 'Green'
