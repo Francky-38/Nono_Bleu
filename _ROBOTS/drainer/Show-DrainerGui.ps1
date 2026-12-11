@@ -455,7 +455,7 @@ $cidBox = Add-LabeledControl -Parent $tabCommandes -LabelText 'Fichier CID :' -T
     $t.Text = [string]$script:CommandeDefaults.CidPath
     $t
 }
-$script:AppToolTip.SetToolTip($cidBox, 'SUIVI des CID (.xlsm), onglet Elec : colonne A = RM Elec, C = n° de commande sans SA, G = année et H = semaine (Entrée EL = lundi de cette semaine, si elle est vide).')
+$script:AppToolTip.SetToolTip($cidBox, 'SUIVI des CID (.xlsm), onglet Elec : colonne A = RM Elec, C = n° de commande sans SA, G = année et H = semaine de passage. Entrée EL = lundi de cette semaine si elle est vide. Une commande avec semaine de passage absente de la base est ajoutée depuis ExportClient.csv.')
 $browseCidButton = New-Object System.Windows.Forms.Button
 $browseCidButton.Text = 'Parcourir...'
 $browseCidButton.Location = New-Object System.Drawing.Point(670, 160)

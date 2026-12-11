@@ -1843,9 +1843,78 @@ function Get-CommandeCidEntreeEl {
     return (Get-CommandeMondayOfIsoWeek -Year $yearNumber -Week $weekNumber).ToString('dd/MM/yyyy')
 }
 
+function Get-CommandeCidNumeroKey {
+    # N° de commande lu dans le CID : chiffres, avec ou sans SA, espaces, séparateurs de milliers ou notation Excel.
+    param([AllowNull()][string]$Value)
+
+    $text = ([string]$Value).Trim()
+    if ([string]::IsNullOrWhiteSpace($text)) { return '' }
+    $text = $text -replace '[\u00A0\u202F ]', ''
+    if ($text -match '^[+-]?\d+(\.\d+)?[eE][+-]?\d+$') {
+        $number = 0.0
+        if ([double]::TryParse($text, [System.Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$number)) {
+            $rounded = [Math]::Round($number)
+            if ([Math]::Abs($number - $rounded) -lt 0.0001 -and $rounded -ge 100000) {
+                $text = ([int64]$rounded).ToString([cultureinfo]::InvariantCulture)
+            }
+        }
+    }
+    if ($text -match '^(?<n>\d+)(?:[.,]0+)?(?:SA)?$') {
+        return (ConvertTo-CommandePilotageKey $Matches['n'])
+    }
+    $compact = $text -replace '[.\s]', ''
+    if ($compact -match '^(?<n>\d{6,})(?:SA)?$') {
+        return (ConvertTo-CommandePilotageKey $Matches['n'])
+    }
+    $numeroMatch = [regex]::Match($text, '(?<!\d)\d{6,}(?!\d)')
+    if (-not $numeroMatch.Success) { return '' }
+    return (ConvertTo-CommandePilotageKey $numeroMatch.Value)
+}
+
+function Get-CommandeExcelCellAddress {
+    param([AllowNull()][string]$CellRef)
+
+    $match = [regex]::Match([string]$CellRef, '^(?<col>[A-Za-z]+)(?<row>\d+)$')
+    if (-not $match.Success) { return $null }
+    return @{
+        Column = (Get-CommandeExcelColumnNumber $match.Groups['col'].Value)
+        Row    = [int]$match.Groups['row'].Value
+    }
+}
+
+function Get-CommandeOpenXmlCellText {
+    param($Cell, $Namespace, $Shared)
+
+    $type = [string]$Cell.GetAttribute('t')
+    $text = ''
+    if ($type -eq 'inlineStr') {
+        $parts = New-Object System.Collections.Generic.List[string]
+        foreach ($textNode in $Cell.SelectNodes('.//m:t', $Namespace)) {
+            [void]$parts.Add([string]$textNode.InnerText)
+        }
+        $text = $parts.ToArray() -join ''
+    }
+    else {
+        $valueNode = $Cell.SelectSingleNode('m:v', $Namespace)
+        if ($null -ne $valueNode) {
+            $text = [string]$valueNode.InnerText
+        }
+        if ($type -eq 's') {
+            $index = 0
+            if ([int]::TryParse($text, [ref]$index) -and $index -ge 0 -and $index -lt $Shared.Count) {
+                $text = [string]$Shared[$index]
+            }
+            else {
+                $text = ''
+            }
+        }
+    }
+    return $text.Trim()
+}
+
 function Get-CommandeCidMap {
     # Fichier CID (SUIVI des CID), onglet "Elec" : colonne A = RM_Elec, colonne C = n° de commande (sans SA),
-    # colonne G = annee et colonne H = semaine (date d'Entree EL = lundi de cette semaine).
+    # colonne G = annee et colonne H = semaine de passage (date = lundi de cette semaine).
     param(
         [string]$CidPath,
         $Warnings,
@@ -1883,6 +1952,8 @@ function Get-CommandeCidMap {
     }
 
     $invalidWeek = 0
+    $rmCompletes = 0
+    $formulaVide = 0
     $zip = [System.IO.Compression.ZipFile]::OpenRead($temp)
     try {
         try {
@@ -1895,9 +1966,17 @@ function Get-CommandeCidMap {
             $ns.AddNamespace('m', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main')
             $ns.AddNamespace('r', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships')
             $ns.AddNamespace('p', 'http://schemas.openxmlformats.org/package/2006/relationships')
-            $sheet = $workbook.SelectSingleNode('//m:sheet[@name="Elec"]', $ns)
+            $sheet = $null
+            $sheetNames = New-Object System.Collections.Generic.List[string]
+            foreach ($sheetNode in @($workbook.SelectNodes('//m:sheet', $ns))) {
+                $sheetName = ([string]$sheetNode.GetAttribute('name')).Trim()
+                [void]$sheetNames.Add($sheetName)
+                if ($sheetName.Equals('Elec', [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $sheet = $sheetNode
+                }
+            }
             if ($null -eq $sheet) {
-                throw 'Onglet Elec introuvable dans le fichier CID.'
+                throw ('Onglet Elec introuvable dans le fichier CID. Onglets : ' + ($sheetNames.ToArray() -join ', '))
             }
             $relId = $sheet.GetAttribute('id', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships')
             $rel = $rels.SelectSingleNode("//p:Relationship[@Id='$relId']", $ns)
@@ -1929,59 +2008,90 @@ function Get-CommandeCidMap {
             }
             $sheetNs = New-Object System.Xml.XmlNamespaceManager($sheetDoc.NameTable)
             $sheetNs.AddNamespace('m', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main')
+            $cells = @{}
+            $rowIndex = 0
             foreach ($rowNode in $sheetDoc.SelectNodes('//m:sheetData/m:row', $sheetNs)) {
-                $rm = ''
-                $numero = ''
-                $year = ''
-                $week = ''
+                $rowIndex++
+                $rowNumber = $rowIndex
+                $rowAttr = [string]$rowNode.GetAttribute('r')
+                $parsedRow = 0
+                if ([int]::TryParse($rowAttr, [ref]$parsedRow)) { $rowNumber = $parsedRow }
+                $nextCol = 1
                 foreach ($cell in $rowNode.SelectNodes('m:c', $sheetNs)) {
-                    $column = Get-CommandeExcelColumnNumber -CellRef ([string]$cell.GetAttribute('r'))
-                    if ($column -ne 1 -and $column -ne 3 -and $column -ne 7 -and $column -ne 8) {
-                        continue
+                    $address = Get-CommandeExcelCellAddress ([string]$cell.GetAttribute('r'))
+                    $column = $nextCol
+                    $cellRow = $rowNumber
+                    if ($null -ne $address) {
+                        $column = [int]$address.Column
+                        $cellRow = [int]$address.Row
                     }
-                    $type = [string]$cell.GetAttribute('t')
-                    $text = ''
-                    if ($type -eq 'inlineStr') {
-                        $parts = New-Object System.Collections.Generic.List[string]
-                        foreach ($textNode in $cell.SelectNodes('.//m:t', $sheetNs)) {
-                            [void]$parts.Add([string]$textNode.InnerText)
-                        }
-                        $text = $parts.ToArray() -join ''
+                    $nextCol = $column + 1
+                    if ($column -ne 1 -and $column -ne 3 -and $column -ne 7 -and $column -ne 8) { continue }
+                    $text = Get-CommandeOpenXmlCellText -Cell $cell -Namespace $sheetNs -Shared $shared
+                    if ($null -ne $cell.SelectSingleNode('m:f', $sheetNs) -and [string]::IsNullOrWhiteSpace($text)) {
+                        $formulaVide++
                     }
-                    else {
-                        $valueNode = $cell.SelectSingleNode('m:v', $sheetNs)
-                        if ($null -ne $valueNode) {
-                            $text = [string]$valueNode.InnerText
-                        }
-                        if ($type -eq 's') {
-                            $index = 0
-                            if ([int]::TryParse($text, [ref]$index) -and $index -ge 0 -and $index -lt $shared.Count) {
-                                $text = [string]$shared[$index]
-                            }
-                            else {
-                                $text = ''
-                            }
-                        }
-                    }
-                    $text = $text.Trim()
-                    if ($column -eq 1) { $rm = $text }
-                    elseif ($column -eq 3) { $numero = $text }
-                    elseif ($column -eq 7) { $year = $text }
-                    elseif ($column -eq 8) { $week = $text }
+                    $cells["${column}:${cellRow}"] = $text
                 }
-
-                $numeroMatch = [regex]::Match($numero, '(?<!\d)\d{6,}(?!\d)')
-                if (-not $numeroMatch.Success) { continue }
-                $key = ConvertTo-CommandePilotageKey $numeroMatch.Value
-                if ([string]::IsNullOrWhiteSpace($key) -or $map.ContainsKey($key)) { continue }
-
+            }
+            foreach ($mergeNode in @($sheetDoc.SelectNodes('//m:mergeCell', $sheetNs))) {
+                $mergeRef = [string]$mergeNode.GetAttribute('ref')
+                $ends = $mergeRef.Split(':')
+                if ($ends.Count -ne 2) { continue }
+                $start = Get-CommandeExcelCellAddress $ends[0]
+                $end = Get-CommandeExcelCellAddress $ends[1]
+                if ($null -eq $start -or $null -eq $end) { continue }
+                $col1 = [Math]::Min([int]$start.Column, [int]$end.Column)
+                $col2 = [Math]::Max([int]$start.Column, [int]$end.Column)
+                $row1 = [Math]::Min([int]$start.Row, [int]$end.Row)
+                $row2 = [Math]::Max([int]$start.Row, [int]$end.Row)
+                $anchor = $cells["${col1}:${row1}"]
+                if ([string]::IsNullOrWhiteSpace([string]$anchor)) { continue }
+                for ($mergeRow = $row1; $mergeRow -le $row2; $mergeRow++) {
+                    for ($mergeCol = $col1; $mergeCol -le $col2; $mergeCol++) {
+                        if ($mergeCol -ne 1 -and $mergeCol -ne 3 -and $mergeCol -ne 7 -and $mergeCol -ne 8) { continue }
+                        $mergeKey = "${mergeCol}:${mergeRow}"
+                        if (-not $cells.ContainsKey($mergeKey) -or [string]::IsNullOrWhiteSpace([string]$cells[$mergeKey])) {
+                            $cells[$mergeKey] = [string]$anchor
+                        }
+                    }
+                }
+            }
+            $rowNumbers = New-Object System.Collections.Generic.List[int]
+            foreach ($cellKey in @($cells.Keys)) {
+                $bits = ([string]$cellKey).Split(':')
+                if ($bits.Count -ne 2 -or $bits[0] -ne '3') { continue }
+                $rowNumbers.Add([int]$bits[1])
+            }
+            foreach ($dataRow in @($rowNumbers | Sort-Object -Unique)) {
+                $rm = [string]$cells["1:${dataRow}"]
+                $numero = [string]$cells["3:${dataRow}"]
+                $year = [string]$cells["7:${dataRow}"]
+                $week = [string]$cells["8:${dataRow}"]
+                $key = Get-CommandeCidNumeroKey $numero
+                if ([string]::IsNullOrWhiteSpace($key)) { continue }
                 $entreeEl = Get-CommandeCidEntreeEl -Year $year -Week $week
-                if ([string]::IsNullOrWhiteSpace($entreeEl) -and (-not [string]::IsNullOrWhiteSpace($year) -or -not [string]::IsNullOrWhiteSpace($week))) {
-                    $invalidWeek++
+                $semaine = ''
+                if (-not [string]::IsNullOrWhiteSpace($entreeEl)) { $semaine = $entreeEl }
+                elseif (-not [string]::IsNullOrWhiteSpace($year) -or -not [string]::IsNullOrWhiteSpace($week)) { $invalidWeek++ }
+                if ($map.ContainsKey($key)) {
+                    $existing = $map[$key]
+                    if ([string]::IsNullOrWhiteSpace([string]$existing.RmElec) -and -not [string]::IsNullOrWhiteSpace($rm)) {
+                        $existing.RmElec = $rm
+                        $rmCompletes++
+                    }
+                    if ([string]::IsNullOrWhiteSpace([string]$existing.EntreeEl) -and -not [string]::IsNullOrWhiteSpace($entreeEl)) {
+                        $existing.EntreeEl = $entreeEl
+                    }
+                    if ([string]::IsNullOrWhiteSpace([string]$existing.SemainePassage) -and -not [string]::IsNullOrWhiteSpace($semaine)) {
+                        $existing.SemainePassage = $semaine
+                    }
+                    continue
                 }
                 $map[$key] = [pscustomobject]@{
-                    RmElec   = $rm
-                    EntreeEl = $entreeEl
+                    RmElec          = $rm
+                    EntreeEl        = $entreeEl
+                    SemainePassage  = $semaine
                 }
             }
         }
@@ -1996,9 +2106,24 @@ function Get-CommandeCidMap {
         Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
     }
 
-    Write-CommandeRamasseLog -Text ("CID (onglet Elec) : {0} commande(s) lue(s)." -f $map.Count) -ForegroundColor DarkCyan -Messages $Messages
+    $avecRm = 0
+    $sansRm = New-Object System.Collections.Generic.List[string]
+    foreach ($cidKey in @($map.Keys)) {
+        if (-not [string]::IsNullOrWhiteSpace([string]$map[$cidKey].RmElec)) { $avecRm++ }
+        elseif ($sansRm.Count -lt 8) { [void]$sansRm.Add([string]$cidKey) }
+    }
+    Write-CommandeRamasseLog -Text ("CID (onglet Elec) : {0} commande(s) lue(s), {1} avec RM_Elec." -f $map.Count, $avecRm) -ForegroundColor DarkCyan -Messages $Messages
+    if ($sansRm.Count -gt 0) {
+        Write-CommandeRamasseLog -Text ("CID : commande(s) sans RM_Elec (colonne A vide, y compris après cellules fusionnées) : {0}" -f ($sansRm.ToArray() -join ', ')) -ForegroundColor DarkYellow -Messages $Messages
+    }
+    if ($rmCompletes -gt 0) {
+        Write-CommandeRamasseLog -Text ("CID : {0} RM_Elec complété(s) depuis une ligne suivante (doublon ou cellule fusionnée)." -f $rmCompletes) -ForegroundColor DarkCyan -Messages $Messages
+    }
+    if ($formulaVide -gt 0) {
+        Write-CommandeRamasseLog -Text ("CID : {0} formule(s) sans valeur en cache (colonnes A, C, G ou H). Ouvrez le classeur dans Excel et enregistrez-le pour figer les résultats." -f $formulaVide) -ForegroundColor DarkYellow -Messages $Messages
+    }
     if ($invalidWeek -gt 0) {
-        Write-CommandeRamasseLog -Text ("CID : {0} ligne(s) avec année / semaine invalide(s) (colonnes G et H), Entrée EL non complétée." -f $invalidWeek) -ForegroundColor DarkYellow -Messages $Messages
+        Write-CommandeRamasseLog -Text ("CID : {0} ligne(s) avec année / semaine invalide(s) (colonnes G et H), semaine de passage ignorée." -f $invalidWeek) -ForegroundColor DarkYellow -Messages $Messages
     }
     return $map
 }
@@ -2013,6 +2138,8 @@ function Update-CommandeCidFields {
     if ($null -eq $Map -or -not ($Map -is [System.Collections.IDictionary])) { return }
     $rmCount = 0
     $entreeCount = 0
+    $semaineCount = 0
+    $sansRm = 0
     $list = $Commandes
     if ($list -isnot [System.Collections.IList]) {
         $list = @($Commandes)
@@ -2023,15 +2150,114 @@ function Update-CommandeCidFields {
         $key = ConvertTo-CommandePilotageKey ([string]$commande.NumeroCommande)
         if ([string]::IsNullOrWhiteSpace($key) -or -not $Map.ContainsKey($key)) { continue }
         $hit = $Map[$key]
-        $commande.RmElec = [string]$hit.RmElec
-        if (-not [string]::IsNullOrWhiteSpace([string]$commande.RmElec)) { $rmCount++ }
+        if ($null -eq $commande.PSObject.Properties['SemainePassage']) {
+            $commande | Add-Member -NotePropertyName SemainePassage -NotePropertyValue ''
+        }
+        if (-not [string]::IsNullOrWhiteSpace([string]$hit.RmElec)) {
+            $commande.RmElec = [string]$hit.RmElec
+            $rmCount++
+        }
+        else {
+            $sansRm++
+        }
         if ([string]::IsNullOrWhiteSpace([string]$commande.EntreeEl) -and -not [string]::IsNullOrWhiteSpace([string]$hit.EntreeEl)) {
             $commande.EntreeEl = [string]$hit.EntreeEl
             $entreeCount++
         }
+        if (-not [string]::IsNullOrWhiteSpace([string]$hit.SemainePassage)) {
+            $commande.SemainePassage = [string]$hit.SemainePassage
+            $semaineCount++
+        }
     }
     Write-CommandeRamasseLog -Text ("RM Elec : {0} commande(s) renseignée(s)" -f $rmCount) -ForegroundColor DarkCyan -Messages $Messages
+    if ($sansRm -gt 0) {
+        Write-CommandeRamasseLog -Text ("RM Elec : {0} commande(s) trouvées dans l'onglet Elec avec la colonne A vide." -f $sansRm) -ForegroundColor DarkYellow -Messages $Messages
+    }
     Write-CommandeRamasseLog -Text ("Entrée EL complétée depuis le CID : {0} commande(s)" -f $entreeCount) -ForegroundColor DarkCyan -Messages $Messages
+    Write-CommandeRamasseLog -Text ("Semaine de passage (colonnes G et H) : {0} commande(s)" -f $semaineCount) -ForegroundColor DarkCyan -Messages $Messages
+}
+
+function Add-CommandeCidComplements {
+    # Commande présente dans l'onglet Elec avec une semaine de passage, mais absente de la base :
+    # mêmes champs que l'ajout des dossiers méthodes (ExportClient.csv).
+    param(
+        $Commandes,
+        $Map,
+        [string]$ExportClientPath,
+        $ModeleMap,
+        $Warnings,
+        $Messages
+    )
+
+    if ($null -eq $Map -or -not ($Map -is [System.Collections.IDictionary]) -or $null -eq $Commandes) { return }
+    $known = @{}
+    foreach ($commande in @($Commandes)) {
+        if ($null -eq $commande) { continue }
+        $key = ConvertTo-CommandePilotageKey ([string]$commande.NumeroCommande)
+        if (-not [string]::IsNullOrWhiteSpace($key)) { $known[$key] = $true }
+    }
+    $missing = New-Object System.Collections.Generic.List[string]
+    foreach ($cidKey in @($Map.Keys)) {
+        $hit = $Map[$cidKey]
+        if ($null -eq $hit -or [string]::IsNullOrWhiteSpace([string]$hit.SemainePassage)) { continue }
+        if ($known.ContainsKey([string]$cidKey)) { continue }
+        [void]$missing.Add([string]$cidKey)
+    }
+    if ($missing.Count -eq 0) {
+        Write-CommandeRamasseLog -Text 'CID : toutes les commandes avec semaine de passage sont déjà en base.' -ForegroundColor DarkCyan -Messages $Messages
+        return
+    }
+    if ([string]::IsNullOrWhiteSpace($ExportClientPath) -or -not (Test-Path -LiteralPath $ExportClientPath -PathType Leaf)) {
+        $warning = if ([string]::IsNullOrWhiteSpace($ExportClientPath)) {
+            "Export clients non indiqué : {0} commande(s) CID avec semaine de passage absentes de la base." -f $missing.Count
+        }
+        else {
+            "Export clients introuvable : $ExportClientPath ({0} commande(s) CID avec semaine de passage absentes de la base)." -f $missing.Count
+        }
+        if ($null -ne $Warnings) { [void]$Warnings.Add($warning) }
+        Write-CommandeRamasseLog -Text "AVERTISSEMENT : $warning" -ForegroundColor DarkYellow -Messages $Messages
+        return
+    }
+    $clientMap = Import-CommandeExportClientMap -Path $ExportClientPath -Warnings $Warnings -Messages $Messages
+    $added = 0
+    $withoutCsv = 0
+    foreach ($cidKey in @($missing)) {
+        if (-not $clientMap.ContainsKey($cidKey)) {
+            $withoutCsv++
+            $warning = "Commande CID absente du CSV clients : $cidKey"
+            if ($null -ne $Warnings) { [void]$Warnings.Add($warning) }
+            Write-CommandeRamasseLog -Text "AVERTISSEMENT : $warning" -ForegroundColor DarkYellow -Messages $Messages
+            continue
+        }
+        $source = $clientMap[$cidKey]
+        $hit = $Map[$cidKey]
+        $vans = @($source.VANs.ToArray())
+        $modele = Resolve-CommandeModele -PartNbr ([string]$source.PartNbr) -ModeleMap $ModeleMap
+        [void]$Commandes.Add([PSCustomObject]@{
+            NumeroCommande = $cidKey
+            AffaireDossier = ''
+            PathCommande   = ''
+            PathMethode    = ''
+            SuiveurMarche  = ''
+            RaBe           = ''
+            AssistantBe    = ''
+            EntreeEl       = [string]$hit.EntreeEl
+            RmElec         = [string]$hit.RmElec
+            SemainePassage = [string]$hit.SemainePassage
+            Traité         = 'NON'
+            Client         = [string]$source.Client
+            PartNbr        = [string]$source.PartNbr
+            Modele         = $modele
+            VANs           = $vans
+            Commentaires   = @()
+            CTs            = @()
+            OPTs           = @()
+            Composants     = @()
+        })
+        $added++
+        Write-CommandeRamasseLog -Text ("Ajout CID : {0} ({1} VAN, client {2}, RM Elec {3})" -f $cidKey, @($vans).Count, $source.Client, $hit.RmElec) -ForegroundColor DarkGreen -Messages $Messages
+    }
+    Write-CommandeRamasseLog -Text ("CID : {0} commande(s) avec semaine de passage hors base, {1} ajoutée(s) depuis ExportClient.csv, {2} absentes du CSV." -f $missing.Count, $added, $withoutCsv) -ForegroundColor DarkCyan -Messages $Messages
 }
 
 function ConvertTo-CommandeNumeroWithSa {    param([AllowNull()][string]$Value)
@@ -2226,6 +2452,7 @@ function Add-CommandeMethodeComplements {
             AssistantBe    = ''
             EntreeEl       = ''
             RmElec         = ''
+            SemainePassage = ''
             Traité         = 'NON'
             Client         = [string]$source.Client
             PartNbr        = [string]$source.PartNbr
@@ -2357,6 +2584,7 @@ function Build-CommandeDatabase {
                 AssistantBe    = ''
                 EntreeEl       = ''
                 RmElec         = ''
+                SemainePassage = ''
                 Traité         = 'NON'
                 Client         = $definition.Client
                 PartNbr        = $fiche.PartNbr
@@ -2403,6 +2631,7 @@ function Build-CommandeDatabase {
     try {
         $cidMap = Get-CommandeCidMap -CidPath $CidPath -Warnings $warnings -Messages $messages
         Update-CommandeCidFields -Commandes $commandes -Map $cidMap -Messages $messages
+        Add-CommandeCidComplements -Commandes $commandes -Map $cidMap -ExportClientPath $ExportClientPath -ModeleMap $modeleMap -Warnings $warnings -Messages $messages
     }
     catch {
         $warning = "CID non applique (ligne $($_.InvocationInfo.ScriptLineNumber)) : $($_.Exception.Message)"
