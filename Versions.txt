@@ -342,3 +342,4 @@ V340 - Plani : filtres deplaces du tableau Points BE ouverts vers 1er VAN, March
 V341 - Drainer commandes : fichier CID (onglet Elec) pour RM_Elec et Entree EL si vide (lundi de la semaine G/H), RM Elec dans le detail suivi-commandes et les tableaux Plani
 V342 - Plani : decoration de Noel (guirlande clignotante, neige, sapin et pere Noel dans le titre) du 1er decembre au 6 janvier
 V343 - Plani : onglet Pilot, logo cliquable sous Points BE ouverts vers le tableau de liaison EPM et BE HS
+V344 - Plani : onglet Pilot, liste des commandes (base commandes) avec entree EL strictement apres J-60

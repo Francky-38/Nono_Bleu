@@ -2372,53 +2372,60 @@ function Get-PlaniPilotRows {
     )
 
     $list = New-Object System.Collections.Generic.List[object]
-    if ($null -eq $SuiveurParCommande) { return $list }
-    # Marche = champ Client de la base des commandes (commandes-db.zip), indexe par numero de commande
-    $clientParCommande = @{}
-    $modeleParCommande = @{}
-    if ($null -ne $Resumes) {
-        foreach ($resumeKey in @($Resumes.Keys)) {
-            $item = $Resumes[$resumeKey]
-            if ($null -eq $item) { continue }
-            $client = ([string]$item.Client).Trim()
-            $modeleBase = ([string]$item.Modele).Trim()
-            foreach ($candidate in @([string]$item.Numero, [string]$resumeKey)) {
-                $lookup = ConvertTo-PlaniCommandeKey $candidate
-                if ([string]::IsNullOrWhiteSpace($lookup)) { continue }
-                if (-not [string]::IsNullOrWhiteSpace($client) -and -not $clientParCommande.ContainsKey($lookup)) {
-                    $clientParCommande[$lookup] = $client
-                }
-                if (-not [string]::IsNullOrWhiteSpace($modeleBase) -and -not $modeleParCommande.ContainsKey($lookup)) {
-                    $modeleParCommande[$lookup] = $modeleBase
+    # Liste de depart : toutes les commandes de commandes-db.zip (resumes).
+    # La date d'entree EL reste celle du pilotage (EntreeEl), rattachee par numero quand elle existe.
+    if ($null -eq $Resumes) { return $list }
+    $seuil = $Day.Date.AddDays(-60)
+    $culture = [cultureinfo]::GetCultureInfo('fr-FR')
+    $seen = @{}
+    foreach ($resumeKey in @($Resumes.Keys)) {
+        $item = $Resumes[$resumeKey]
+        if ($null -eq $item) { continue }
+        $numero = ([string]$item.Numero).Trim()
+        if ([string]::IsNullOrWhiteSpace($numero)) { $numero = ([string]$resumeKey).Trim() }
+        $openKey = ConvertTo-PlaniCommandeKey $numero
+        if ([string]::IsNullOrWhiteSpace($openKey) -or $seen.ContainsKey($openKey)) { continue }
+        $hit = $null
+        if ($null -ne $SuiveurParCommande) {
+            foreach ($candidate in @($numero, $openKey, [string]$resumeKey)) {
+                if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
+                if ($SuiveurParCommande.ContainsKey($candidate)) {
+                    $hit = $SuiveurParCommande[$candidate]
+                    break
                 }
             }
         }
-    }
-    $culture = [cultureinfo]::GetCultureInfo('fr-FR')
-    foreach ($key in $SuiveurParCommande.Keys) {
-        $hit = $SuiveurParCommande[$key]
-        if ($null -eq $hit) { continue }
-        $text = ([string]$hit.EntreeEl).Trim()
+        $text = ''
+        if ($null -ne $hit) { $text = ([string]$hit.EntreeEl).Trim() }
         if ([string]::IsNullOrWhiteSpace($text)) { continue }
         $date = [datetime]::MinValue
         $parsed = [datetime]::TryParseExact($text, 'dd/MM/yyyy', $culture, [System.Globalization.DateTimeStyles]::None, [ref]$date)
-        if (-not $parsed -or $date.Date -le $Day.Date.AddDays(-10)) { continue }
-        $van = ([string]$hit.Van).Trim()
+        if (-not $parsed -or $date.Date -le $seuil) { continue }
+        $seen[$openKey] = $true
+        $van = ''
+        $suiveur = ''
+        $rabe = ''
+        $assistant = ''
+        $rmelec = ''
+        $modele = ''
+        if ($null -ne $hit) {
+            $van = ([string]$hit.Van).Trim()
+            $suiveur = [string]$hit.Suiveur
+            $rabe = [string]$hit.RaBe
+            $assistant = [string]$hit.Assistant
+            $rmelec = [string]$hit.RmElec
+            $modele = ([string]$hit.Modele).Trim()
+        }
+        if ([string]::IsNullOrWhiteSpace($modele)) { $modele = ([string]$item.Modele).Trim() }
         $marche = ''
         if (-not [string]::IsNullOrWhiteSpace($van) -and $null -ne $MarcheParVan -and $MarcheParVan.ContainsKey($van)) {
             $marche = [string]$MarcheParVan[$van]
         }
-        $openKey = ConvertTo-PlaniCommandeKey $key
-        if ($clientParCommande.ContainsKey($openKey)) {
-            $marche = [string]$clientParCommande[$openKey]
-        }
-        $modele = ([string]$hit.Modele).Trim()
-        if ([string]::IsNullOrWhiteSpace($modele) -and $modeleParCommande.ContainsKey($openKey)) {
-            $modele = [string]$modeleParCommande[$openKey]
-        }
+        $client = ([string]$item.Client).Trim()
+        if (-not [string]::IsNullOrWhiteSpace($client)) { $marche = $client }
         $ouvert = $false
         $niveau = 1
-        if (-not [string]::IsNullOrWhiteSpace($openKey) -and $null -ne $OpenCommandes -and $OpenCommandes.ContainsKey($openKey)) {
+        if ($null -ne $OpenCommandes -and $OpenCommandes.ContainsKey($openKey)) {
             $ouvert = $true
             $niveau = ConvertTo-PlaniOpenLevel $OpenCommandes[$openKey]
         }
@@ -2426,12 +2433,12 @@ function Get-PlaniPilotRows {
             Date      = $date
             Van       = $van
             Marche    = $marche
-            Numero    = [string]$key
+            Numero    = $numero
             Modele    = $modele
-            Suiveur   = [string]$hit.Suiveur
-            RaBe      = [string]$hit.RaBe
-            Assistant = [string]$hit.Assistant
-            RmElec    = [string]$hit.RmElec
+            Suiveur   = $suiveur
+            RaBe      = $rabe
+            Assistant = $assistant
+            RmElec    = $rmelec
             Ouvert    = $ouvert
             Niveau    = $niveau
         })
@@ -2516,7 +2523,7 @@ function New-PlaniPilotPanel {
         }
     }
     if ($count -eq 0) {
-        return '<p class="wip">Aucune commande avec une entrée EL après J - 10.</p>'
+        return '<p class="wip">Aucune commande avec une entrée EL après J - 60.</p>'
     }
     $head = ''
     $indexEntete = 0
@@ -4334,7 +4341,7 @@ function Invoke-PlaniMaj {
         $pilotRows = Get-PlaniPilotRows -SuiveurParCommande $suiveurParCommande -MarcheParVan $marcheParVan -OpenCommandes $openCommandes -Day $day -Resumes $resumes
         $pilotCount = 0
         if ($null -ne $pilotRows) { $pilotCount = $pilotRows.Count }
-        Write-PlaniLog -Text ('Pilot : ' + $pilotCount + ' commande(s) avec une entrée EL après J - 10') -ColorName 'Green'
+        Write-PlaniLog -Text ('Pilot : ' + $pilotCount + ' commande(s) avec une entrée EL après J - 60') -ColorName 'Green'
         $resumeCount = 0
         if ($null -ne $resumes) { $resumeCount = $resumes.Count }
         Write-PlaniLog -Text ('Résumés Suivi commandes : ' + $resumeCount) -ColorName 'Green'
