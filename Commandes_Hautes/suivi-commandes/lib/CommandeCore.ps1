@@ -2191,7 +2191,7 @@ function Add-CommandeCidComplements {
 
     if ($null -eq $Map -or -not ($Map -is [System.Collections.IDictionary]) -or $null -eq $Commandes) { return }
     $known = @{}
-    foreach ($commande in @($Commandes)) {
+    foreach ($commande in $Commandes) {
         if ($null -eq $commande) { continue }
         $key = ConvertTo-CommandePilotageKey ([string]$commande.NumeroCommande)
         if (-not [string]::IsNullOrWhiteSpace($key)) { $known[$key] = $true }
@@ -2303,7 +2303,15 @@ function Import-CommandeExportClientMap {
     }
 
     try {
-        $lines = [System.IO.File]::ReadAllLines($Path, [System.Text.Encoding]::UTF8)
+        # Lecture en partage : le CSV peut etre ouvert dans Excel pendant la ramasse.
+        $csvStream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            $csvReader = New-Object System.IO.StreamReader($csvStream, [System.Text.Encoding]::UTF8)
+            $csvLines = New-Object System.Collections.Generic.List[string]
+            while (($csvLine = $csvReader.ReadLine()) -ne $null) { [void]$csvLines.Add($csvLine) }
+            $lines = $csvLines.ToArray()
+        }
+        finally { $csvStream.Dispose() }
     }
     catch {
         $warning = "Export clients illisible : $($_.Exception.Message)"

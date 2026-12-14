@@ -344,3 +344,4 @@ V342 - Plani : decoration de Noel (guirlande clignotante, neige, sapin et pere N
 V343 - Plani : onglet Pilot, logo cliquable sous Points BE ouverts vers le tableau de liaison EPM et BE HS
 V344 - Plani : onglet Pilot, liste des commandes (base commandes) avec entree EL strictement apres J-60
 V345 - Drainer CID : RM_Elec (fusion, doublon, n° de commande) et semaine de passage ; Pilot garde ces commandes, completes depuis ExportClient.csv si absentes de la base
+V346 - Drainer CID : ajout des commandes CID absentes de la base corrige (erreur de type) et ExportClient.csv lisible meme ouvert dans Excel
