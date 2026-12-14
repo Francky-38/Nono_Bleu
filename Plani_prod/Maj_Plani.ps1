@@ -2772,28 +2772,11 @@ table.pilot-stats td.sel { outline: 2px solid #1f4e5f; outline-offset: -2px; bac
 table.pilot-stats tr.total td { border-top: 2px solid #1f4e5f; }
 #ligne-PILOT .grille th input.filtre-col { display: block; box-sizing: border-box; width: 100%; min-width: 0; margin: 3px 0 0; padding: 0 3px; height: 16px; border: 1px solid #c5d0d4; border-radius: 2px; background: #fff; color: #1c2830; font-family: Segoe UI, sans-serif; font-size: 11px; font-weight: 400; line-height: 14px; }
 #ligne-PILOT .rapport { width: 100%; }
-.noel-guirlande { display: none; }
-body.noel .noel-guirlande { display: flex; flex-wrap: nowrap; align-items: flex-start; height: 30px; margin: -16px -16px 8px; padding: 0 10px; overflow: hidden; pointer-events: none; border-top: 3px solid #2f6b3a; border-radius: 0 0 40px 40px / 0 0 12px 12px; }
-.noel-guirlande .ampoule { flex: none; width: 11px; height: 17px; margin: 0 21px 0 0; border-radius: 50% 50% 55% 55% / 40% 40% 60% 60%; opacity: 0.95; animation: noel-clignote 2.4s ease-in-out infinite; }
-.noel-guirlande .ampoule:nth-child(even) { margin-top: 5px; }
-.noel-guirlande .a0 { background: #e03a3a; box-shadow: 0 0 9px 2px rgba(224, 58, 58, 0.55); }
-.noel-guirlande .a1 { background: #2e9e48; box-shadow: 0 0 9px 2px rgba(46, 158, 72, 0.55); }
-.noel-guirlande .a2 { background: #f2c230; box-shadow: 0 0 9px 2px rgba(242, 194, 48, 0.6); }
-.noel-guirlande .a3 { background: #3a8fe0; box-shadow: 0 0 9px 2px rgba(58, 143, 224, 0.55); }
-@keyframes noel-clignote { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-.noel-neige { display: none; }
-body.noel .noel-neige { display: block; position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 40; }
-.noel-neige .flocon { position: absolute; top: -24px; color: #ffffff; text-shadow: 0 0 2px #4f86a6, 0 0 4px rgba(79, 134, 166, 0.8); animation-name: noel-chute; animation-timing-function: linear; animation-iteration-count: infinite; }
-@keyframes noel-chute { from { transform: translate3d(0, -5vh, 0); } to { transform: translate3d(48px, 108vh, 0); } }
 body.noel h1::before { content: "\1F384  "; }
 body.noel h1::after { content: "  \1F385"; }
-@media (prefers-reduced-motion: reduce) { .noel-guirlande .ampoule { animation: none; } .noel-neige { display: none !important; } }
-@media print { .noel-guirlande, .noel-neige { display: none !important; } }
 </style>
 </head>
 <body>
-<div class="noel-guirlande" id="noel-guirlande"></div>
-<div class="noel-neige" id="noel-neige"></div>
 <div class="entete">
 $logoHtml<div>
 <h1 title="Réalisé par Franck Ginhoux">Planif Prod</h1>
@@ -3396,30 +3379,6 @@ $($panels.ToString())
     if (window.location.search.indexOf('noel=1') >= 0) periode = true;
     if (!periode) return;
     document.body.className += (document.body.className ? ' ' : '') + 'noel';
-    var guirlande = document.getElementById('noel-guirlande');
-    if (guirlande) {
-      var nbAmpoules = Math.min(80, Math.ceil((window.innerWidth || 1200) / 32) + 1);
-      for (var a = 0; a < nbAmpoules; a++) {
-        var ampoule = document.createElement('span');
-        ampoule.className = 'ampoule a' + (a % 4);
-        ampoule.style.animationDelay = ((a % 7) * 0.35) + 's';
-        guirlande.appendChild(ampoule);
-      }
-    }
-    var neige = document.getElementById('noel-neige');
-    if (neige) {
-      for (var f = 0; f < 28; f++) {
-        var flocon = document.createElement('span');
-        flocon.className = 'flocon';
-        flocon.innerHTML = f % 3 === 0 ? '&#10051;' : '&#10052;';
-        flocon.style.left = ((f * 37) % 100) + '%';
-        flocon.style.fontSize = (10 + (f * 7) % 14) + 'px';
-        flocon.style.opacity = String(0.55 + ((f * 13) % 40) / 100);
-        flocon.style.animationDuration = (9 + (f * 5) % 11) + 's';
-        flocon.style.animationDelay = '-' + ((f * 3) % 13) + 's';
-        neige.appendChild(flocon);
-      }
-    }
   }
   decorerNoel();
   ajusterCadres();

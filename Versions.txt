@@ -347,3 +347,4 @@ V345 - Drainer CID : RM_Elec (fusion, doublon, n° de commande) et semaine de pa
 V346 - Drainer CID : ajout des commandes CID absentes de la base corrige (erreur de type) et ExportClient.csv lisible meme ouvert dans Excel
 V347 - Config : dossier de test renomme __Donnees_test_pour_Nono_bleu dans les variantes Maison et fichiers de config
 V348 - Drainer commandes : RMV lu dans le PDF de synthese SAP (dossier Cde Sap, Ctus), champ Rmv affiche dans le detail suivi-commandes et la fiche Plani_prod
+V349 - Plani : guirlande du haut et flocons de neige retires (titre de Noel conserve)
