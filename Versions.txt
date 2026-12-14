@@ -345,3 +345,4 @@ V343 - Plani : onglet Pilot, logo cliquable sous Points BE ouverts vers le table
 V344 - Plani : onglet Pilot, liste des commandes (base commandes) avec entree EL strictement apres J-60
 V345 - Drainer CID : RM_Elec (fusion, doublon, n° de commande) et semaine de passage ; Pilot garde ces commandes, completes depuis ExportClient.csv si absentes de la base
 V346 - Drainer CID : ajout des commandes CID absentes de la base corrige (erreur de type) et ExportClient.csv lisible meme ouvert dans Excel
+V347 - Config : dossier de test renomme __Donnees_test_pour_Nono_bleu dans les variantes Maison et fichiers de config

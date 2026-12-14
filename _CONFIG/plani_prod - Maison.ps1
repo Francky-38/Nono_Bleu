@@ -9,10 +9,10 @@
 # PlaniProdDir : projet autonome Plani_prod. Au clic sur Maj_Plani, plani_prod.ps1, Auteurs.csv, modele.json, commandes-db.zip et postes.json y sont copies (memes sous-dossiers).
 
 $Config = @{
-    OutputPath = 'C:\Users\franc\Projects\Nono_bleu\_DATA\EXPORTS\Plani_prod.html'
-    TractionDir = 'C:\Users\franc\Projects\__Test'
-    PlaniProdDir = 'C:\Users\franc\Projects\Plani_prod'
-    LiaisonPath = 'https://ivecogroup.sharepoint.com/sites/TableaudeliaisonEPMBEHS2/Shared Documents/EPM_BE/Tableau de liaison EPM & BE HS.xlsm'
+    OutputPath = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données sur serveur X\AIDE BUS\ZZZ PREPA DU W\Plani_prod.html'
+    TractionDir = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données sur serveur X\MEC_ANNY'
+    PlaniProdDir = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données sur serveur X\AIDE BUS\ZZZ PREPA DU W\Plani_prod'
+    LiaisonPath = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données intranet\test_liaison.xlsm'
 }
 
 $Config

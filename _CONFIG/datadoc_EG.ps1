@@ -1,4 +1,4 @@
-﻿# Configuration DataDoc — EG (ramasse Drainer + consultation SearchGui)
+﻿# Configuration DataDoc — Globale (ramasse Drainer + consultation SearchGui)
 # Emplacement : Nono_bleu\_CONFIG
 
 $ProjectsRoot = Split-Path -Parent $PSScriptRoot
@@ -13,7 +13,7 @@ $Config = @{
     LogFile                = '.\Logs\project.log'
     BaseName               = 'EG'
     FormBackColor          = 'AliceBlue'
-    ExtractionRootPath     = "C:\Users\franc\Projects\__Exemple d'arbo_pour Nono_bleu\Exemple Marche sur serveur\AIDE BUS"
+    ExtractionRootPath     = "C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données sur serveur X\AIDE BUS"
     ReferenceRegexPattern  = '[THRS]?\d{5,10}'
     ExtractXmlData         = 'RefServeur_EG'
     ExtractXmlDataPath     = (Join-Path $ProjectsRoot '_DATA\RefServeur_EG')
