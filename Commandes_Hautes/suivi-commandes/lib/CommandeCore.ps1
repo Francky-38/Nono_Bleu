@@ -2243,6 +2243,7 @@ function Add-CommandeCidComplements {
             AssistantBe    = ''
             EntreeEl       = [string]$hit.EntreeEl
             RmElec         = [string]$hit.RmElec
+            Rmv            = ''
             SemainePassage = [string]$hit.SemainePassage
             Traité         = 'NON'
             Client         = [string]$source.Client
@@ -2460,6 +2461,7 @@ function Add-CommandeMethodeComplements {
             AssistantBe    = ''
             EntreeEl       = ''
             RmElec         = ''
+            Rmv            = ''
             SemainePassage = ''
             Traité         = 'NON'
             Client         = [string]$source.Client
@@ -2477,6 +2479,121 @@ function Add-CommandeMethodeComplements {
 
     $already = $folders.Count - $missing.Count
     Write-CommandeRamasseLog -Text ("Méthodes : {0} dossier(s), {1} déjà en base, {2} ajoutée(s), {3} sans CSV." -f $folders.Count, $already, $added, $withoutCsv) -ForegroundColor DarkCyan -Messages $Messages
+}
+
+function Get-CommandeRmvPdfPath {
+    # PDF de synthese SAP de la commande : "<affaire ou commande>SA-NN.pdf" dans le dossier des commandes, indice NN le plus eleve.
+    param(
+        [string]$Directory,
+        [string]$Numero
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Directory) -or [string]::IsNullOrWhiteSpace($Numero)) { return '' }
+    if (-not (Test-Path -LiteralPath $Directory -PathType Container)) { return '' }
+    $base = ([string]$Numero).Trim()
+    if ($base -match '(?i)^(.*\d)SA$') { $base = $Matches[1] }
+    $regex = '(?i)' + [regex]::Escape($base) + '(?:SA)?-(\d+)\.pdf$'
+    $best = ''
+    $bestIndex = -1
+    foreach ($file in Get-ChildItem -LiteralPath $Directory -File -Filter '*.pdf' -ErrorAction SilentlyContinue) {
+        $match = [regex]::Match($file.Name, $regex)
+        if (-not $match.Success) { continue }
+        $index = [int]$match.Groups[1].Value
+        if ($index -gt $bestIndex) {
+            $bestIndex = $index
+            $best = $file.FullName
+        }
+    }
+    return $best
+}
+
+function Get-CommandeRmvFromPdf {
+    # Lit le RMV de la page "SYNTHESE COMMANDE" d'un PDF SAP (texte en flux Flate, sans bibliotheque externe).
+    param([string]$Path)
+
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
+    try {
+        $fileStream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            $bytes = New-Object byte[] ([int]$fileStream.Length)
+            $read = 0
+            while ($read -lt $bytes.Length) {
+                $got = $fileStream.Read($bytes, $read, $bytes.Length - $read)
+                if ($got -le 0) { break }
+                $read += $got
+            }
+        }
+        finally { $fileStream.Dispose() }
+
+        $latin = [System.Text.Encoding]::GetEncoding(28591)
+        $raw = $latin.GetString($bytes)
+        $checked = 0
+        foreach ($streamMatch in [regex]::Matches($raw, '(?<!end)stream\r?\n(?<d>.*?)endstream', [System.Text.RegularExpressions.RegexOptions]::Singleline)) {
+            $data = $streamMatch.Groups['d']
+            if ($data.Length -lt 8 -or $bytes[$data.Index] -ne 0x78) { continue }
+            $windowStart = [Math]::Max(0, $streamMatch.Index - 600)
+            $window = $raw.Substring($windowStart, $streamMatch.Index - $windowStart)
+            $lastEnd = $window.LastIndexOf('endobj')
+            if ($lastEnd -ge 0) { $window = $window.Substring($lastEnd) }
+            if ($window -match '/Subtype\s*/Image') { continue }
+            $checked++
+            if ($checked -gt 80) { break }
+
+            $content = ''
+            try {
+                $input = [System.IO.MemoryStream]::new($bytes, $data.Index + 2, $data.Length - 2)
+                $deflate = New-Object System.IO.Compression.DeflateStream($input, [System.IO.Compression.CompressionMode]::Decompress)
+                $output = New-Object System.IO.MemoryStream
+                try {
+                    $deflate.CopyTo($output)
+                    $content = $latin.GetString($output.ToArray())
+                }
+                finally {
+                    $deflate.Dispose()
+                    $input.Dispose()
+                    $output.Dispose()
+                }
+            }
+            catch { continue }
+            if ($content.IndexOf('RMV') -lt 0 -and $content.IndexOf('524D56') -lt 0) { continue }
+
+            $items = New-Object System.Collections.Generic.List[object]
+            foreach ($block in [regex]::Matches($content, '(?ms)^\s*BT\s*\r?\n(.*?)\r?\n\s*ET\s*$')) {
+                $body = $block.Groups[1].Value
+                $position = [regex]::Match($body, '(-?[\d.]+)\s+(-?[\d.]+)\s+Td')
+                if (-not $position.Success) { continue }
+                $text = New-Object System.Text.StringBuilder
+                foreach ($hex in [regex]::Matches($body, '<([0-9A-Fa-f]+)>\s*Tj')) {
+                    $hexText = $hex.Groups[1].Value
+                    for ($i = 0; $i + 1 -lt $hexText.Length; $i += 2) {
+                        [void]$text.Append([char][Convert]::ToInt32($hexText.Substring($i, 2), 16))
+                    }
+                }
+                foreach ($literal in [regex]::Matches($body, '\(((?:\\.|[^\\)])*)\)\s*Tj')) {
+                    [void]$text.Append(([regex]::Replace($literal.Groups[1].Value, '\\(.)', '$1')))
+                }
+                if ($text.Length -eq 0) { continue }
+                [void]$items.Add([pscustomobject]@{
+                    X    = [double]::Parse($position.Groups[1].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+                    Y    = [double]::Parse($position.Groups[2].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+                    Text = $text.ToString().Trim()
+                })
+            }
+            foreach ($label in $items) {
+                if ($label.Text -ne 'RMV') { continue }
+                $value = $null
+                foreach ($other in $items) {
+                    if ([Math]::Abs($other.Y - $label.Y) -gt 2.5 -or $other.X -le $label.X -or [string]::IsNullOrWhiteSpace($other.Text)) { continue }
+                    if ($null -eq $value -or $other.X -lt $value.X) { $value = $other }
+                }
+                if ($null -ne $value) { return [string]$value.Text }
+            }
+        }
+    }
+    catch {
+        return ''
+    }
+    return ''
 }
 
 function Build-CommandeDatabase {
@@ -2555,6 +2672,9 @@ function Build-CommandeDatabase {
 
     $methodeMatchCount = 0
     $modeleMatchCount = 0
+    $rmvCount = 0
+    $rmvSansPdf = 0
+    $rmvPdfSansRmv = 0
     $pairTotal = $pairs.Count
     $pairIndex = 0
     Write-CommandeRamasseLog -Text "Lecture des fichiers Definition / Fiche..." -ForegroundColor DarkYellow -Messages $messages
@@ -2582,6 +2702,14 @@ function Build-CommandeDatabase {
                 $modeleMatchCount++
             }
 
+            $rmv = ''
+            $rmvPdf = Get-CommandeRmvPdfPath -Directory (Split-Path -Parent $pair.DefinitionPath) -Numero $pair.NumeroCommande
+            if ([string]::IsNullOrWhiteSpace($rmvPdf)) { $rmvSansPdf++ }
+            else {
+                $rmv = Get-CommandeRmvFromPdf -Path $rmvPdf
+                if ([string]::IsNullOrWhiteSpace($rmv)) { $rmvPdfSansRmv++ } else { $rmvCount++ }
+            }
+
             [void]$commandes.Add([PSCustomObject]@{
                 NumeroCommande = $pair.NumeroCommande
                 AffaireDossier = $pair.AffaireDossier
@@ -2592,6 +2720,7 @@ function Build-CommandeDatabase {
                 AssistantBe    = ''
                 EntreeEl       = ''
                 RmElec         = ''
+                Rmv            = $rmv
                 SemainePassage = ''
                 Traité         = 'NON'
                 Client         = $definition.Client
@@ -2613,6 +2742,7 @@ function Build-CommandeDatabase {
         }
     }
 
+    Write-CommandeRamasseLog -Text ("RMV (PDF de synthese) : {0} renseigne(s), {1} PDF sans RMV, {2} commande(s) sans PDF" -f $rmvCount, $rmvPdfSansRmv, $rmvSansPdf) -ForegroundColor DarkCyan -Messages $messages
     Add-CommandeMethodeComplements -Commandes $commandes -MethodeFolder $resolvedMethodeFolder -ExportClientPath $ExportClientPath -ModeleMap $modeleMap -Warnings $warnings -Messages $messages
     try {
         Update-CommandeTraiteFields -Commandes $commandes -Messages $messages
@@ -4130,6 +4260,7 @@ function Format-CommandeDetailText {
     [void]$lines.Add("Assistant BE : $(Get-CommandeTextProperty -Commande $Commande -Name 'AssistantBe')")
     [void]$lines.Add("Suiveur de marché : $(Get-CommandeTextProperty -Commande $Commande -Name 'SuiveurMarche')")
     [void]$lines.Add("RM Elec : $(Get-CommandeTextProperty -Commande $Commande -Name 'RmElec')")
+    [void]$lines.Add("RMV : $(Get-CommandeTextProperty -Commande $Commande -Name 'Rmv')")
     [void]$lines.Add("Entrée EL : $(Get-CommandeTextProperty -Commande $Commande -Name 'EntreeEl')")
     foreach ($pathLine in @(Format-CommandePathLinkLines -Commande $Commande -ShowPath)) {
         [void]$lines.Add($pathLine)

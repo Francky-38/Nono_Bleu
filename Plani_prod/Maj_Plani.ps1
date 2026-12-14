@@ -506,6 +506,7 @@ namespace Nono
         public string Assistant { get; set; }
         public string EntreeEl { get; set; }
         public string RmElec { get; set; }
+        public string Rmv { get; set; }
         public string Van { get; set; }
         public string Modele { get; set; }
     }
@@ -541,6 +542,7 @@ namespace Nono
                 string van = null;
                 string modele = null;
                 string rmelec = null;
+                string rmv = null;
                 int raw;
                 while ((raw = reader.Read()) != -1)
                 {
@@ -586,7 +588,7 @@ namespace Nono
                             }
                             else if (objectDepth == 2)
                             {
-                                Remember(key, text, ref numero, ref suiveur, ref rabe, ref assistant, ref entree, ref van, ref modele, ref rmelec);
+                                Remember(key, text, ref numero, ref suiveur, ref rabe, ref assistant, ref entree, ref van, ref modele, ref rmelec, ref rmv);
                             }
                             continue;
                         }
@@ -603,7 +605,7 @@ namespace Nono
                         }
                         if (objectDepth == 2)
                         {
-                            Remember(key, literal.ToString(), ref numero, ref suiveur, ref rabe, ref assistant, ref entree, ref van, ref modele, ref rmelec);
+                            Remember(key, literal.ToString(), ref numero, ref suiveur, ref rabe, ref assistant, ref entree, ref van, ref modele, ref rmelec, ref rmv);
                         }
                         inLiteral = false;
                     }
@@ -628,6 +630,7 @@ namespace Nono
                             van = null;
                             modele = null;
                             rmelec = null;
+                            rmv = null;
                         }
                         key = null;
                         expectKey = true;
@@ -643,7 +646,7 @@ namespace Nono
                     {
                         if (objectDepth == 2)
                         {
-                            Store(map, numero, suiveur, rabe, assistant, entree, van, modele, rmelec);
+                            Store(map, numero, suiveur, rabe, assistant, entree, van, modele, rmelec, rmv);
                         }
                         if (containers.Count > 0)
                         {
@@ -676,7 +679,7 @@ namespace Nono
                         key = null;
                         continue;
                     }
-                    if (!char.IsWhiteSpace(ch) && objectDepth == 2 && (key == "NumeroCommande" || key == "SuiveurMarche" || key == "RaBe" || key == "AssistantBe" || key == "EntreeEl" || key == "RmElec" || key == "Modele" || key == "VANs"))
+                    if (!char.IsWhiteSpace(ch) && objectDepth == 2 && (key == "NumeroCommande" || key == "SuiveurMarche" || key == "RaBe" || key == "AssistantBe" || key == "EntreeEl" || key == "RmElec" || key == "Rmv" || key == "Modele" || key == "VANs"))
                     {
                         inLiteral = true;
                         literal.Length = 0;
@@ -687,7 +690,7 @@ namespace Nono
             return map;
         }
 
-        static void Remember(string key, string text, ref string numero, ref string suiveur, ref string rabe, ref string assistant, ref string entree, ref string van, ref string modele, ref string rmelec)
+        static void Remember(string key, string text, ref string numero, ref string suiveur, ref string rabe, ref string assistant, ref string entree, ref string van, ref string modele, ref string rmelec, ref string rmv)
         {
             if (string.IsNullOrEmpty(text) || text == "null")
             {
@@ -717,6 +720,10 @@ namespace Nono
             {
                 rmelec = text;
             }
+            else if (key == "Rmv")
+            {
+                rmv = text;
+            }
             else if (key == "Modele")
             {
                 modele = text;
@@ -727,13 +734,13 @@ namespace Nono
             }
         }
 
-        static void Store(Dictionary<string, PlaniPilotageInfo> map, string numero, string suiveur, string rabe, string assistant, string entree, string van, string modele, string rmelec)
+        static void Store(Dictionary<string, PlaniPilotageInfo> map, string numero, string suiveur, string rabe, string assistant, string entree, string van, string modele, string rmelec, string rmv)
         {
             if (string.IsNullOrEmpty(numero) || map.ContainsKey(numero))
             {
                 return;
             }
-            if (string.IsNullOrEmpty(suiveur) && string.IsNullOrEmpty(rabe) && string.IsNullOrEmpty(assistant) && string.IsNullOrEmpty(entree) && string.IsNullOrEmpty(rmelec))
+            if (string.IsNullOrEmpty(suiveur) && string.IsNullOrEmpty(rabe) && string.IsNullOrEmpty(assistant) && string.IsNullOrEmpty(entree) && string.IsNullOrEmpty(rmelec) && string.IsNullOrEmpty(rmv))
             {
                 return;
             }
@@ -743,6 +750,7 @@ namespace Nono
             info.Assistant = assistant ?? "";
             info.EntreeEl = entree ?? "";
             info.RmElec = rmelec ?? "";
+            info.Rmv = rmv ?? "";
             info.Van = van ?? "";
             info.Modele = modele ?? "";
             map[numero] = info;
@@ -2150,8 +2158,10 @@ function New-PlaniLigneTable {
         $rabe = ''
         $assistant = ''
         $rmelec = ''
+        $rmv = ''
         if (-not [string]::IsNullOrWhiteSpace($numero) -and $null -ne $SuiveurParCommande) {
             $rmNoms = New-Object System.Collections.Generic.List[string]
+            $rmvNoms = New-Object System.Collections.Generic.List[string]
             $suiveurNoms = New-Object System.Collections.Generic.List[string]
             $raNoms = New-Object System.Collections.Generic.List[string]
             $assistantNoms = New-Object System.Collections.Generic.List[string]
@@ -2165,6 +2175,11 @@ function New-PlaniLigneTable {
                 $nomRa = [string]$hit.RaBe
                 $nomAssistant = [string]$hit.Assistant
                 $nomRm = [string]$hit.RmElec
+                $nomRmv = ''
+                if ($null -ne $hit.PSObject.Properties['Rmv']) { $nomRmv = [string]$hit.Rmv }
+                if (-not [string]::IsNullOrWhiteSpace($nomRmv) -and -not $rmvNoms.Contains($nomRmv)) {
+                    [void]$rmvNoms.Add($nomRmv)
+                }
                 if (-not [string]::IsNullOrWhiteSpace($nomRm) -and -not $rmNoms.Contains($nomRm)) {
                     [void]$rmNoms.Add($nomRm)
                 }
@@ -2182,6 +2197,7 @@ function New-PlaniLigneTable {
             $rabe = $raNoms -join ', '
             $assistant = $assistantNoms -join ', '
             $rmelec = $rmNoms -join ', '
+            $rmv = $rmvNoms -join ', '
         }
         $ouvertNiveau = 0
         if ($null -ne $OpenCommandes -and -not [string]::IsNullOrWhiteSpace($numero)) {
@@ -2197,7 +2213,7 @@ function New-PlaniLigneTable {
         if ($ouvertNiveau -gt 0) {
             $rowClass = Get-PlaniOpenRowClass -Level $ouvertNiveau
         }
-        [void]$body.Append('<tr' + $rowClass + ' data-suiveur="' + (ConvertTo-PlaniHtmlText $suiveur) + '" data-rabe="' + (ConvertTo-PlaniHtmlText $rabe) + '" data-assistant="' + (ConvertTo-PlaniHtmlText $assistant) + '" data-rmelec="' + (ConvertTo-PlaniHtmlText $rmelec) + '">')
+        [void]$body.Append('<tr' + $rowClass + ' data-suiveur="' + (ConvertTo-PlaniHtmlText $suiveur) + '" data-rabe="' + (ConvertTo-PlaniHtmlText $rabe) + '" data-assistant="' + (ConvertTo-PlaniHtmlText $assistant) + '" data-rmelec="' + (ConvertTo-PlaniHtmlText $rmelec) + '" data-rmv="' + (ConvertTo-PlaniHtmlText $rmv) + '">')
         [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $van) + '</td>')
         [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $marche) + '</td>')
         [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $numero) + '</td>')
@@ -2420,6 +2436,7 @@ function Get-PlaniPilotRows {
         $rabe = ''
         $assistant = ''
         $rmelec = ''
+        $rmv = ''
         $modele = ''
         if ($null -ne $hit) {
             $van = ([string]$hit.Van).Trim()
@@ -2427,6 +2444,7 @@ function Get-PlaniPilotRows {
             $rabe = [string]$hit.RaBe
             $assistant = [string]$hit.Assistant
             $rmelec = [string]$hit.RmElec
+            if ($null -ne $hit.PSObject.Properties['Rmv']) { $rmv = [string]$hit.Rmv }
             $modele = ([string]$hit.Modele).Trim()
         }
         if ([string]::IsNullOrWhiteSpace($modele)) { $modele = ([string]$item.Modele).Trim() }
@@ -2454,6 +2472,7 @@ function Get-PlaniPilotRows {
             RaBe      = $rabe
             Assistant = $assistant
             RmElec    = $rmelec
+            Rmv       = $rmv
             SemainePassage = $semaine
             Ouvert    = $ouvert
             Niveau    = $niveau
@@ -2520,6 +2539,8 @@ function New-PlaniPilotPanel {
             $ecartAttr = ''
             $rmValue = ''
             if ($null -ne $row.PSObject.Properties['RmElec']) { $rmValue = [string]$row.RmElec }
+            $rmvValue = ''
+            if ($null -ne $row.PSObject.Properties['Rmv']) { $rmvValue = [string]$row.Rmv }
             if ($row.Date -is [datetime]) {
                 $dateText = $row.Date.ToString('dd/MM/yyyy')
                 $ecart = [int]($row.Date.Date - $Day.Date).TotalDays
@@ -2528,7 +2549,7 @@ function New-PlaniPilotPanel {
                 elseif ($ecart -lt 0) { $jourPlus = 'J + ' + (-$ecart) }
                 else { $jourPlus = 'J' }
             }
-            [void]$body.Append('<tr' + $rowClass + $ecartAttr + ' data-suiveur="' + (ConvertTo-PlaniHtmlText $row.Suiveur) + '" data-rabe="' + (ConvertTo-PlaniHtmlText $row.RaBe) + '" data-assistant="' + (ConvertTo-PlaniHtmlText $row.Assistant) + '" data-rmelec="' + (ConvertTo-PlaniHtmlText $rmValue) + '">')
+            [void]$body.Append('<tr' + $rowClass + $ecartAttr + ' data-suiveur="' + (ConvertTo-PlaniHtmlText $row.Suiveur) + '" data-rabe="' + (ConvertTo-PlaniHtmlText $row.RaBe) + '" data-assistant="' + (ConvertTo-PlaniHtmlText $row.Assistant) + '" data-rmelec="' + (ConvertTo-PlaniHtmlText $rmValue) + '" data-rmv="' + (ConvertTo-PlaniHtmlText $rmvValue) + '">')
             [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $row.Van) + '</td>')
             [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $row.Marche) + '</td>')
             [void]$body.Append('<td>' + (ConvertTo-PlaniHtmlText $row.Numero) + '</td>')
@@ -3158,6 +3179,7 @@ $($panels.ToString())
     champ(box, 'RA BE', row.getAttribute('data-rabe'));
     champ(box, 'Assistant BE', row.getAttribute('data-assistant'));
     champ(box, 'RM Elec', row.getAttribute('data-rmelec'));
+    champ(box, 'RMV', row.getAttribute('data-rmv'));
     zone.appendChild(box);
     if (index < 4) ajouterSuivi(zone, row);
     var data = rapports[cell.getAttribute('data-rapport')];
@@ -4254,17 +4276,20 @@ function Invoke-PlaniMaj {
         $raCount = 0
         $assistantCount = 0
         $rmElecCount = 0
+        $rmvCount = 0
         foreach ($pilotageKey in @($suiveurParCommande.Keys)) {
             $pilotageHit = $suiveurParCommande[$pilotageKey]
             if (-not [string]::IsNullOrWhiteSpace([string]$pilotageHit.Suiveur)) { $suiveurCount++ }
             if (-not [string]::IsNullOrWhiteSpace([string]$pilotageHit.RaBe)) { $raCount++ }
             if (-not [string]::IsNullOrWhiteSpace([string]$pilotageHit.Assistant)) { $assistantCount++ }
             if (-not [string]::IsNullOrWhiteSpace([string]$pilotageHit.RmElec)) { $rmElecCount++ }
+            if (-not [string]::IsNullOrWhiteSpace([string]$pilotageHit.Rmv)) { $rmvCount++ }
         }
         Write-PlaniLog -Text ('Suiveurs de marché : ' + $suiveurCount) -ColorName 'Green'
         Write-PlaniLog -Text ('RA BE : ' + $raCount) -ColorName 'Green'
         Write-PlaniLog -Text ('Assistant BE : ' + $assistantCount) -ColorName 'Green'
         Write-PlaniLog -Text ('RM Elec : ' + $rmElecCount) -ColorName 'Green'
+        Write-PlaniLog -Text ('RMV : ' + $rmvCount) -ColorName 'Green'
         $modeles = @(Get-PlaniModeles -DataDir $dataDir)
         Write-PlaniLog -Text ('Modeles : ' + @($modeles).Count)
         $pathPosteMap = Get-PlaniPathPosteMap -DataDir $dataDir
