@@ -13,7 +13,7 @@ Robot PowerShell qui regroupe les ramasses de données :
 ## Onglet Commandes : fichiers lus
 
 - **Fichier pilotage** (`PilotagePath`) : suiveur de marché, RA BE, Assistant BE, Entrée EL.
-- **Fichier CID** (`CidPath`, `SUIVI des CID 2026.xlsm`), onglet `Elec` : colonne A = **RM_Elec** (champ `RmElec`, repris dans le détail de suivi-commandes et dans les tableaux de Plani_prod), colonne C = n° de commande (sans SA). Si l'**Entrée EL** est vide après lecture du pilotage, elle est complétée avec le **lundi** de la semaine donnée par la colonne G (année) et la colonne H (semaine ISO).
+- **Fichier CID** (`CidPath`, `SUIVI des CID 2026 .xlsm`, espace avant `.xlsm`), onglet `Elec` : colonne A = **RM_Elec** (champ `RmElec`, repris dans le détail de suivi-commandes et dans les tableaux de Plani_prod), colonne C = n° de commande (sans SA, espaces et séparateurs acceptés). Si l'**Entrée EL** est vide après lecture du pilotage, elle est complétée avec le **lundi** de la semaine de passage donnée par la colonne G (année) et la colonne H (semaine ISO). Une commande avec cette semaine est aussi gardée dans l'onglet Pilot même hors du filtre Entrée EL (J-60). Si elle n'est pas dans la base, ses informations viennent d'`ExportClient.csv`, comme pour les dossiers méthodes.
 
 ## Lancement
 

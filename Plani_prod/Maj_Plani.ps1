@@ -796,6 +796,7 @@ namespace Nono
         public string Modele = "";
         public string PathCommande = "";
         public string PathMethode = "";
+        public string SemainePassage = "";
         public List<string> Vans = new List<string>();
     }
 
@@ -831,6 +832,7 @@ namespace Nono
                 string modele = null;
                 string pathCommande = null;
                 string pathMethode = null;
+                string semaine = null;
                 var vans = new List<string>();
                 int raw;
                 while ((raw = reader.Read()) != -1)
@@ -881,7 +883,7 @@ namespace Nono
                             }
                             else if (objectDepth == 2)
                             {
-                                Remember(key, text, ref numero, ref affaire, ref client, ref vp, ref modele, ref pathCommande, ref pathMethode);
+                                Remember(key, text, ref numero, ref affaire, ref client, ref vp, ref modele, ref pathCommande, ref pathMethode, ref semaine);
                             }
                             continue;
                         }
@@ -902,7 +904,7 @@ namespace Nono
                         }
                         else if (objectDepth == 2)
                         {
-                            Remember(key, literal.ToString(), ref numero, ref affaire, ref client, ref vp, ref modele, ref pathCommande, ref pathMethode);
+                            Remember(key, literal.ToString(), ref numero, ref affaire, ref client, ref vp, ref modele, ref pathCommande, ref pathMethode, ref semaine);
                         }
                         inLiteral = false;
                     }
@@ -926,6 +928,7 @@ namespace Nono
                             modele = null;
                             pathCommande = null;
                             pathMethode = null;
+                            semaine = null;
                             vans = new List<string>();
                         }
                         key = null;
@@ -951,7 +954,7 @@ namespace Nono
                     {
                         if (objectDepth == 2)
                         {
-                            Store(map, numero, affaire, client, vp, modele, pathCommande, pathMethode, vans);
+                            Store(map, numero, affaire, client, vp, modele, pathCommande, pathMethode, semaine, vans);
                         }
                         if (containers.Count > 0)
                         {
@@ -1006,10 +1009,10 @@ namespace Nono
 
         static bool IsResumeKey(string key)
         {
-            return key == "NumeroCommande" || key == "AffaireDossier" || key == "Client" || key == "PartNbr" || key == "Modele" || key == "PathCommande" || key == "PathMethode";
+            return key == "NumeroCommande" || key == "AffaireDossier" || key == "Client" || key == "PartNbr" || key == "Modele" || key == "PathCommande" || key == "PathMethode" || key == "SemainePassage";
         }
 
-        static void Remember(string key, string text, ref string numero, ref string affaire, ref string client, ref string vp, ref string modele, ref string pathCommande, ref string pathMethode)
+        static void Remember(string key, string text, ref string numero, ref string affaire, ref string client, ref string vp, ref string modele, ref string pathCommande, ref string pathMethode, ref string semaine)
         {
             if (text == "null")
             {
@@ -1022,9 +1025,10 @@ namespace Nono
             else if (key == "Modele") modele = text;
             else if (key == "PathCommande") pathCommande = text;
             else if (key == "PathMethode") pathMethode = text;
+            else if (key == "SemainePassage") semaine = text;
         }
 
-        static void Store(Dictionary<string, PlaniResumeInfo> map, string numero, string affaire, string client, string vp, string modele, string pathCommande, string pathMethode, List<string> vans)
+        static void Store(Dictionary<string, PlaniResumeInfo> map, string numero, string affaire, string client, string vp, string modele, string pathCommande, string pathMethode, string semaine, List<string> vans)
         {
             if (string.IsNullOrEmpty(numero) || map.ContainsKey(numero))
             {
@@ -1038,6 +1042,7 @@ namespace Nono
             info.Modele = modele ?? "";
             info.PathCommande = pathCommande ?? "";
             info.PathMethode = pathMethode ?? "";
+            info.SemainePassage = semaine ?? "";
             if (vans != null)
             {
                 info.Vans.AddRange(vans);
@@ -2397,10 +2402,18 @@ function Get-PlaniPilotRows {
         }
         $text = ''
         if ($null -ne $hit) { $text = ([string]$hit.EntreeEl).Trim() }
-        if ([string]::IsNullOrWhiteSpace($text)) { continue }
+        $semaine = ''
+        if ($null -ne $item.PSObject.Properties['SemainePassage']) { $semaine = ([string]$item.SemainePassage).Trim() }
         $date = [datetime]::MinValue
-        $parsed = [datetime]::TryParseExact($text, 'dd/MM/yyyy', $culture, [System.Globalization.DateTimeStyles]::None, [ref]$date)
-        if (-not $parsed -or $date.Date -le $seuil) { continue }
+        $parsed = $false
+        if (-not [string]::IsNullOrWhiteSpace($text)) {
+            $parsed = [datetime]::TryParseExact($text, 'dd/MM/yyyy', $culture, [System.Globalization.DateTimeStyles]::None, [ref]$date)
+        }
+        $dansFenetre = $parsed -and $date.Date -gt $seuil
+        if (-not $dansFenetre -and [string]::IsNullOrWhiteSpace($semaine)) { continue }
+        if (-not $parsed -and -not [string]::IsNullOrWhiteSpace($semaine)) {
+            $parsed = [datetime]::TryParseExact($semaine, 'dd/MM/yyyy', $culture, [System.Globalization.DateTimeStyles]::None, [ref]$date)
+        }
         $seen[$openKey] = $true
         $van = ''
         $suiveur = ''
@@ -2429,8 +2442,10 @@ function Get-PlaniPilotRows {
             $ouvert = $true
             $niveau = ConvertTo-PlaniOpenLevel $OpenCommandes[$openKey]
         }
+        $dateValue = $null
+        if ($parsed) { $dateValue = $date }
         [void]$list.Add([pscustomobject]@{
-            Date      = $date
+            Date      = $dateValue
             Van       = $van
             Marche    = $marche
             Numero    = $numero
@@ -2439,6 +2454,7 @@ function Get-PlaniPilotRows {
             RaBe      = $rabe
             Assistant = $assistant
             RmElec    = $rmelec
+            SemainePassage = $semaine
             Ouvert    = $ouvert
             Niveau    = $niveau
         })
@@ -2523,7 +2539,7 @@ function New-PlaniPilotPanel {
         }
     }
     if ($count -eq 0) {
-        return '<p class="wip">Aucune commande avec une entrée EL après J - 60.</p>'
+        return '<p class="wip">Aucune commande avec une entrée EL après J - 60, ni semaine de passage.</p>'
     }
     $head = ''
     $indexEntete = 0
@@ -4341,7 +4357,7 @@ function Invoke-PlaniMaj {
         $pilotRows = Get-PlaniPilotRows -SuiveurParCommande $suiveurParCommande -MarcheParVan $marcheParVan -OpenCommandes $openCommandes -Day $day -Resumes $resumes
         $pilotCount = 0
         if ($null -ne $pilotRows) { $pilotCount = $pilotRows.Count }
-        Write-PlaniLog -Text ('Pilot : ' + $pilotCount + ' commande(s) avec une entrée EL après J - 60') -ColorName 'Green'
+        Write-PlaniLog -Text ('Pilot : ' + $pilotCount + ' commande(s) (entrée EL après J - 60, ou semaine de passage)') -ColorName 'Green'
         $resumeCount = 0
         if ($null -ne $resumes) { $resumeCount = $resumes.Count }
         Write-PlaniLog -Text ('Résumés Suivi commandes : ' + $resumeCount) -ColorName 'Green'
