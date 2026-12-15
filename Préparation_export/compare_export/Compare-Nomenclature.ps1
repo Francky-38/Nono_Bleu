@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
     Compare deux nomenclatures Excel V1/V2 et produit un fichier .xlsx basé sur la V2.

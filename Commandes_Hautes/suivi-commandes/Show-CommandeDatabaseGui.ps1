@@ -1254,7 +1254,7 @@ function Invoke-GuiSearch {
     $query = Normalize-CommandeSearchQuery -Query $searchBox.Text
     $searchBox.Text = $query
     if ([string]::IsNullOrWhiteSpace($query)) {
-        [System.Windows.Forms.MessageBox]::Show('Saisissez un numéro de commande, un VP ou un VAN.', 'Information', 'OK', 'Information') | Out-Null
+        [System.Windows.Forms.MessageBox]::Show('Saisissez un numéro de commande, un VP, un VAN ou un RMV.', 'Information', 'OK', 'Information') | Out-Null
         return
     }
 
@@ -1303,7 +1303,7 @@ function Invoke-GuiSimilaritySearch {
     $query = Normalize-CommandeSearchQuery -Query $similarityTab.CommandeBox.Text
     $similarityTab.CommandeBox.Text = $query
     if ([string]::IsNullOrWhiteSpace($query)) {
-        [System.Windows.Forms.MessageBox]::Show('Saisissez un numéro de commande, un VP ou un VAN.', 'Information', 'OK', 'Information') | Out-Null
+        [System.Windows.Forms.MessageBox]::Show('Saisissez un numéro de commande, un VP, un VAN ou un RMV.', 'Information', 'OK', 'Information') | Out-Null
         return
     }
 

@@ -843,6 +843,7 @@ function New-CommandeSearchIndexes {
     $byNumeroCommande = @{}
     $byPartNbr = @{}
     $byVan = @{}
+    $byRmv = @{}
 
     foreach ($commande in @($Commandes)) {
         $numeroKey = (Normalize-CommandeSearchQuery -Query ([string]$commande.NumeroCommande)).ToUpperInvariant()
@@ -853,6 +854,14 @@ function New-CommandeSearchIndexes {
         if (-not [string]::IsNullOrWhiteSpace($commande.PartNbr)) {
             $partKey = (Normalize-CommandeSearchQuery -Query ([string]$commande.PartNbr)).ToUpperInvariant()
             $byPartNbr[$partKey] = $commande
+        }
+
+        $rmvKey = (Get-CommandeTextProperty -Commande $commande -Name 'Rmv').Trim().ToUpperInvariant()
+        if (-not [string]::IsNullOrWhiteSpace($rmvKey)) {
+            if (-not $byRmv.ContainsKey($rmvKey)) {
+                $byRmv[$rmvKey] = New-Object System.Collections.Generic.List[object]
+            }
+            [void]$byRmv[$rmvKey].Add($commande)
         }
 
         foreach ($van in (ConvertTo-CommandeStringList -Value $commande.VANs)) {
@@ -872,6 +881,7 @@ function New-CommandeSearchIndexes {
         ByNumeroCommande = $byNumeroCommande
         ByPartNbr        = $byPartNbr
         ByVAN            = $byVan
+        ByRmv            = $byRmv
     }
 }
 
@@ -1952,6 +1962,8 @@ function Get-CommandeCidMap {
     }
 
     $invalidWeek = 0
+    $tropAnciennes = 0
+    $limiteAnciennete = [datetime]::Today.AddDays(-90)
     $rmCompletes = 0
     $formulaVide = 0
     $zip = [System.IO.Compression.ZipFile]::OpenRead($temp)
@@ -2071,6 +2083,10 @@ function Get-CommandeCidMap {
                 $key = Get-CommandeCidNumeroKey $numero
                 if ([string]::IsNullOrWhiteSpace($key)) { continue }
                 $entreeEl = Get-CommandeCidEntreeEl -Year $year -Week $week
+                if (-not [string]::IsNullOrWhiteSpace($entreeEl)) {
+                    $entreeDate = [datetime]::ParseExact($entreeEl, 'dd/MM/yyyy', [cultureinfo]::InvariantCulture)
+                    if ($entreeDate -lt $limiteAnciennete) { $tropAnciennes++; continue }
+                }
                 $semaine = ''
                 if (-not [string]::IsNullOrWhiteSpace($entreeEl)) { $semaine = $entreeEl }
                 elseif (-not [string]::IsNullOrWhiteSpace($year) -or -not [string]::IsNullOrWhiteSpace($week)) { $invalidWeek++ }
@@ -2106,6 +2122,9 @@ function Get-CommandeCidMap {
         Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
     }
 
+    if ($tropAnciennes -gt 0) {
+        Write-CommandeRamasseLog -Text ("CID : {0} ligne(s) ignoree(s), Entree EL anterieure a J-90 (avant le {1})." -f $tropAnciennes, $limiteAnciennete.ToString('dd/MM/yyyy')) -ForegroundColor DarkCyan -Messages $Messages
+    }
     $avecRm = 0
     $sansRm = New-Object System.Collections.Generic.List[string]
     foreach ($cidKey in @($map.Keys)) {
@@ -3077,6 +3096,20 @@ function Find-Commandes {
         }
     }
 
+    # RMV (8 chiffres comme un VAN) : on ajoute aussi les commandes dont le RMV est exactement la saisie.
+    if ($mode -ne 'PartNbr' -and $null -ne $Database.Indexes.PSObject.Properties['ByRmv'] -and $null -ne $Database.Indexes.ByRmv) {
+        $rmvQuery = $normalized.ToUpperInvariant()
+        if ($Database.Indexes.ByRmv.ContainsKey($rmvQuery)) {
+            foreach ($item in $Database.Indexes.ByRmv[$rmvQuery]) {
+                $already = $false
+                foreach ($existing in $results) {
+                    if ([string]$existing.NumeroCommande -eq [string]$item.NumeroCommande) { $already = $true; break }
+                }
+                if (-not $already) { [void]$results.Add($item) }
+            }
+        }
+    }
+
     return @($results.ToArray())
 }
 
@@ -4031,6 +4064,10 @@ function Format-CommandeSearchSummary {
     [void]$lines.Add("VP : $($Commande.PartNbr)")
     $modele = Get-CommandeTextProperty -Commande $Commande -Name 'Modele'
     [void]$lines.Add("Modèle : $modele")
+    $rmvSummary = Get-CommandeTextProperty -Commande $Commande -Name 'Rmv'
+    if (-not [string]::IsNullOrWhiteSpace($rmvSummary)) {
+        [void]$lines.Add("RMV : $rmvSummary")
+    }
     foreach ($pathLine in @(Format-CommandePathLinkLines -Commande $Commande)) {
         [void]$lines.Add($pathLine)
     }

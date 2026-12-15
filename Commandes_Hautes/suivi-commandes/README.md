@@ -28,7 +28,7 @@ ou
 
 ## Fonctions
 
-- Recherche par VAN, VP ou numéro de commande (le suffixe `SA` est ajouté automatiquement s'il n'y a aucun résultat)
+- Recherche par VAN, VP, RMV ou numéro de commande (le suffixe `SA` est ajouté automatiquement s'il n'y a aucun résultat). Le RMV (8 chiffres comme un VAN, lu dans le PDF de synthèse SAP par le Drainer) est cherché en plus du VAN : une saisie de 8 chiffres affiche les commandes du VAN puis celles dont le RMV est identique.
 - Comparaison de 2 commandes
 - Similarité
 - Recherche de composants

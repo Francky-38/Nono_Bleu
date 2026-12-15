@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 
 $script:NomenclatureKeyColumnIndexes = @(0, 1, 2, 3, 4, 6, 8, 10, 11)
 $script:NomenclatureSortColumnIndexes = @(0, 1, 2, 3, 4, 10)

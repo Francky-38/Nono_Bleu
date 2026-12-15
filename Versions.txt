@@ -348,3 +348,5 @@ V346 - Drainer CID : ajout des commandes CID absentes de la base corrige (erreur
 V347 - Config : dossier de test renomme __Donnees_test_pour_Nono_bleu dans les variantes Maison et fichiers de config
 V348 - Drainer commandes : RMV lu dans le PDF de synthese SAP (dossier Cde Sap, Ctus), champ Rmv affiche dans le detail suivi-commandes et la fiche Plani_prod
 V349 - Plani : guirlande du haut et flocons de neige retires (titre de Noel conserve)
+V350 - Drainer CID : lignes du fichier CID ignorees si Entree EL anterieure a J-90 ; CidPath corrige (espace avant .xlsm)
+V351 - suivi-commandes : recherche par RMV (en plus du VAN, VP et numero de commande), RMV dans le resume de recherche
