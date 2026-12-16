@@ -2,7 +2,10 @@
 <#
 .SYNOPSIS
     Interface de Maj_Plani : fenetre avec journal. Les operations sont dans Maj_Plani.ps1 (script brut, sans interface).
+.PARAMETER AutoClose
+    Mode automatique (Planificateur) : fenetre invisible, journal ecrit sur la sortie standard, fermeture a la fin.
 #>
+param([switch]$AutoClose)
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -36,7 +39,18 @@ $logBox.Size = New-Object System.Drawing.Size(728, 466)
 $logBox.Font = New-Object System.Drawing.Font('Consolas', 9)
 $logBox.BackColor = [System.Drawing.Color]::White
 $logBox.BorderStyle = 'FixedSingle'
-$script:PlaniLogBox = $logBox
+$script:PlaniAutoClose = [bool]$AutoClose
+if ($script:PlaniAutoClose) {
+    # Fenetre invisible, hors ecran ; Write-PlaniLog ecrit alors sur la sortie standard.
+    $form.ShowInTaskbar = $false
+    $form.StartPosition = 'Manual'
+    $form.Location = New-Object System.Drawing.Point(-32000, -32000)
+    $form.Opacity = 0
+    $script:PlaniLogBox = $null
+}
+else {
+    $script:PlaniLogBox = $logBox
+}
 [void]$form.Controls.Add($logBox)
 
 if (-not ('Nono.PlaniWindow' -as [type])) {
@@ -116,10 +130,10 @@ function Copy-PlaniToStandaloneProject {
 }
 
 $form.Add_Shown({
-    [Nono.PlaniWindow]::Reveal($form.Handle)
+    if (-not $script:PlaniAutoClose) { [Nono.PlaniWindow]::Reveal($form.Handle) }
     $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
     try {
-        $script:PlaniLogBox.Clear()
+        if ($null -ne $script:PlaniLogBox) { $script:PlaniLogBox.Clear() }
         try {
             $copyConfig = Import-PlaniConfig -LiteralPath $configPath
             Copy-PlaniToStandaloneProject -Config $copyConfig -NonoRoot $nonoRoot
@@ -132,6 +146,7 @@ $form.Add_Shown({
     finally {
         if (-not $form.IsDisposed) {
             $form.Cursor = [System.Windows.Forms.Cursors]::Default
+            if ($script:PlaniAutoClose) { $form.Close() }
         }
     }
 })

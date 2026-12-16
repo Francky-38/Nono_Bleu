@@ -14,9 +14,13 @@ ou depuis la racine `Nono_bleu` :
 _IHM_NONO.bat
 ```
 
+## Profil de configuration au lancement
+
+Au lancement, l'IHM lit `_CONFIG\profils_utilisateurs.ps1` (nom d'utilisateur Windows -> profil `Maison` ou `Iveco`). Pour `francky` : `_nono_bleu.ps1` doit etre identique a `_nono_bleu - Maison.ps1` ; pour `F88109A` : identique a `_nono_bleu - Iveco.ps1`. Si ce n'est pas le cas, la Configuration est lancee en arriere plan, sans fenetre (`Show-ConfigProfileGui.ps1 -Profile <profil>`), ce qui met a jour tous les fichiers `_CONFIG` sans suffixe. Un autre utilisateur n'est pas controle. Un message n'apparait que si la mise a jour echoue.
+
 ## Outils (ordre d'affichage)
 
-1. Configuration profils (`Show-ConfigProfileGui`)
+1. Configuration profils (`Show-ConfigProfileGui`), suivi du logo `IconPlanif.png` (calendrier et sablier) : un clic ouvre le **Planificateur** (Planificateur\Show-PlanificateurGui.ps1, voir son README), lance aussi reduit au demarrage de l'IHM et ferme avec elle ; il execute Drainer Commandes a 7h30 et Maj_Plani a 8h00 et 14h00, sans le Planificateur de taches Windows
 2. Drainer
 3. Suivi commandes
 4. boost_export *(groupe Préparation_export)*

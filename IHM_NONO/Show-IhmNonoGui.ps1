@@ -98,6 +98,75 @@ catch {
 
 $script:NonoRoot = Split-Path -Parent $PSScriptRoot
 
+function Get-IhmConfigProfileRule {
+    # Profil attendu pour l'utilisateur Windows, d'apres _CONFIG\profils_utilisateurs.ps1 ($null si aucune regle).
+    param(
+        [Parameter(Mandatory = $true)][string]$ConfigRoot,
+        [Parameter(Mandatory = $true)][string]$UserName
+    )
+
+    $path = Join-Path $ConfigRoot 'profils_utilisateurs.ps1'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    $table = $null
+    try { $table = & $path } catch { return $null }
+    if ($table -isnot [hashtable]) { return $null }
+    $map = $table['ProfilParUtilisateur']
+    if ($map -isnot [hashtable]) { return $null }
+    foreach ($key in @($map.Keys)) {
+        if (-not ([string]$key).Equals($UserName, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        $profil = ([string]$map[$key]).Trim()
+        if ($profil -notin @('Maison', 'Iveco')) { return $null }
+        $temoin = ([string]$table['FichierTemoin']).Trim()
+        if ([string]::IsNullOrWhiteSpace($temoin)) { $temoin = '_nono_bleu' }
+        return [pscustomobject]@{ Profil = $profil; Temoin = $temoin }
+    }
+    return $null
+}
+
+function Test-IhmConfigConforme {
+    param([string]$ActivePath, [string]$VariantPath)
+
+    if (-not (Test-Path -LiteralPath $ActivePath -PathType Leaf)) { return $false }
+    if (-not (Test-Path -LiteralPath $VariantPath -PathType Leaf)) { return $false }
+    return ((Get-FileHash -LiteralPath $ActivePath -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $VariantPath -Algorithm SHA256).Hash)
+}
+
+function Confirm-IhmConfigProfile {
+    # Verifie que _CONFIG correspond au profil de l'utilisateur ; sinon lance la Configuration en arriere plan (sans fenetre).
+    param(
+        [string]$ConfigRoot = (Join-Path $script:NonoRoot '_CONFIG'),
+        [string]$UserName = [Environment]::UserName
+    )
+
+    $rule = Get-IhmConfigProfileRule -ConfigRoot $ConfigRoot -UserName $UserName
+    if ($null -eq $rule) { return $true }
+    $active = Join-Path $ConfigRoot ($rule.Temoin + '.ps1')
+    $variant = Join-Path $ConfigRoot ($rule.Temoin + ' - ' + $rule.Profil + '.ps1')
+    if (-not (Test-Path -LiteralPath $variant -PathType Leaf)) { return $true }
+    if (Test-IhmConfigConforme -ActivePath $active -VariantPath $variant) { return $true }
+
+    $gui = Join-Path $ConfigRoot 'Show-ConfigProfileGui.ps1'
+    if (-not (Test-Path -LiteralPath $gui -PathType Leaf)) { return $false }
+    try {
+        $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $gui + '"'), '-Profile', $rule.Profil)
+        $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -WindowStyle Hidden -PassThru
+        if (-not $process.WaitForExit(60000)) {
+            try { $process.Kill() } catch { }
+        }
+    }
+    catch {
+        return $false
+    }
+    return (Test-IhmConfigConforme -ActivePath $active -VariantPath $variant)
+}
+
+if (-not (Confirm-IhmConfigProfile)) {
+    [void][System.Windows.Forms.MessageBox]::Show(
+        ('Les fichiers de configuration ne correspondent pas au profil de l''utilisateur ' + [Environment]::UserName + '.' + [Environment]::NewLine + 'Lancez "Configuration profils" pour les mettre a jour.'),
+        'IHM NONO',
+        'OK',
+        'Warning')
+}
 function Get-IhmNonoVersionLabel {
     $versionsPath = Join-Path $script:NonoRoot 'Versions.txt'
     if (-not (Test-Path -LiteralPath $versionsPath -PathType Leaf)) {
@@ -129,7 +198,7 @@ function Get-NonoToolEntries {
 
     return @(
         [PSCustomObject]@{
-            Title       = 'Configuration profils (Maison / Iveco)'
+            Title       = 'Configuration profils'
             Group       = 'Configuration'
             Enabled     = $true
             ScriptPath  = (Join-Path $configRoot 'Show-ConfigProfileGui.ps1')
@@ -362,6 +431,39 @@ function Start-NonoTool {
         if ($PassThru) {
             return $process
         }
+    }
+    catch {
+        [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'IHM_NONO', 'OK', 'Error') | Out-Null
+    }
+}
+
+function Get-IhmPlanificateurConfig {
+    # Lit _CONFIG\planificateur.ps1 (table) ; $null si absent ou illisible.
+    $path = Join-Path $script:NonoRoot '_CONFIG\planificateur.ps1'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    try {
+        $result = & ([scriptblock]::Create([System.IO.File]::ReadAllText($path)))
+        if ($result -is [hashtable]) { return $result }
+    }
+    catch { }
+    return $null
+}
+
+function Start-IhmPlanificateur {
+    # Lance le Planificateur (ou ramene sa fenetre si deja ouvert). Il se ferme avec IHM_NONO (-ParentPid).
+    param([switch]$Minimized)
+
+    $planifScript = Join-Path $script:NonoRoot 'Planificateur\Show-PlanificateurGui.ps1'
+    if (-not (Test-Path -LiteralPath $planifScript -PathType Leaf)) {
+        if (-not $Minimized) {
+            [System.Windows.Forms.MessageBox]::Show(('Planificateur introuvable :' + [Environment]::NewLine + $planifScript), 'IHM_NONO', 'OK', 'Warning') | Out-Null
+        }
+        return
+    }
+    try {
+        $argumentString = '-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "{0}" -ParentPid {1}' -f $planifScript, $PID
+        if ($Minimized) { $argumentString += ' -Minimized' }
+        Start-Process -FilePath 'powershell.exe' -WorkingDirectory (Split-Path -Parent $planifScript) -WindowStyle Hidden -ArgumentList $argumentString | Out-Null
     }
     catch {
         [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'IHM_NONO', 'OK', 'Error') | Out-Null
@@ -870,8 +972,30 @@ while ($i -lt $entries.Count) {
         $lastGroup = $entry.Group
     }
 
-    $button = New-IhmNonoToolButton -Entry $entry -X 2 -Y $y -Width 268
+    $toolWidth = 268
+    $planifLogoPath = Join-Path $PSScriptRoot 'IconPlanif.png'
+    $planifLogo = $null
+    if ([string]$entry.Title -eq 'Configuration profils' -and (Test-Path -LiteralPath $planifLogoPath -PathType Leaf)) {
+        # Logo a droite du bouton, de meme hauteur (30 px), largeur selon les proportions de l'image.
+        $loadedPlanif = [System.Drawing.Image]::FromFile($planifLogoPath)
+        $planifBitmap = New-Object System.Drawing.Bitmap($loadedPlanif)
+        $logoWidth = [int][Math]::Round(30 * $loadedPlanif.Width / $loadedPlanif.Height)
+        $loadedPlanif.Dispose()
+        $planifLogo = New-Object System.Windows.Forms.PictureBox
+        $planifLogo.Size = New-Object System.Drawing.Size($logoWidth, 30)
+        $planifLogo.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
+        $planifLogo.BackColor = $form.BackColor
+        $planifLogo.Image = $planifBitmap
+        $toolWidth = 268 - 6 - $logoWidth
+        $planifLogo.Location = New-Object System.Drawing.Point((2 + $toolWidth + 6), $y)
+        $planifLogo.Cursor = [System.Windows.Forms.Cursors]::Hand
+        $toolTip.SetToolTip($planifLogo, ('Planificateur : lancements planifi' + [char]233 + 's (clic : ouvrir la fen' + [char]234 + 'tre)'))
+        $planifLogo.Add_Click({ Start-IhmPlanificateur })
+    }
+
+    $button = New-IhmNonoToolButton -Entry $entry -X 2 -Y $y -Width $toolWidth
     [void]$panel.Controls.Add($button)
+    if ($null -ne $planifLogo) { [void]$panel.Controls.Add($planifLogo) }
     $y += 34
     $i++
 }
@@ -986,6 +1110,13 @@ $form.ClientSize = New-Object System.Drawing.Size(300, ($barTop + $barHeight))
     if ($null -ne $histoToggle) {
         $toolTip.SetToolTip($histoToggle, 'Clic : demarrer / arreter Histo_PP')
     }
+
+    $form.Add_Shown({
+        $planifConfig = Get-IhmPlanificateurConfig
+        if ($null -ne $planifConfig -and $planifConfig.ContainsKey('DemarrageAvecIhm') -and [bool]$planifConfig.DemarrageAvecIhm) {
+            Start-IhmPlanificateur -Minimized
+        }
+    })
 
     [void]$form.ShowDialog()
 }

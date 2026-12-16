@@ -350,3 +350,8 @@ V348 - Drainer commandes : RMV lu dans le PDF de synthese SAP (dossier Cde Sap, 
 V349 - Plani : guirlande du haut et flocons de neige retires (titre de Noel conserve)
 V350 - Drainer CID : lignes du fichier CID ignorees si Entree EL anterieure a J-90 ; CidPath corrige (espace avant .xlsm)
 V351 - suivi-commandes : recherche par RMV (en plus du VAN, VP et numero de commande), RMV dans le resume de recherche
+V352 - IHM_NONO : au lancement, profil _CONFIG controle selon l'utilisateur (francky = Maison, F88109A = Iveco), Configuration lancee en arriere plan si non conforme ; parametrage dans _CONFIG\profils_utilisateurs.ps1
+V353 - Drainer CID : fichier CID protege (non ZIP) lu par Excel en lecture seule avec le compte connecte ; lecture XML conservee pour un fichier normal
+V354 - IHM_NONO : bouton renomme Configuration profils, logo calendrier/sablier (IconPlanif.png, couleurs du logo Plani_prod) a sa droite
+V355 - IHM_NONO : contour du sablier accentue dans le logo de planification (IconPlanif.png)
+V356 - Planificateur NONO (sans Planificateur Windows) : lancements planifies dans une application ouverte avec IHM_NONO (clic sur le logo ; demarrage reduit automatique) ; _CONFIG\planificateur.ps1 : Drainer Commandes 7h30, Maj_Plani 8h00 et 14h00 ; Maj_Plani_IHM.ps1 -AutoClose

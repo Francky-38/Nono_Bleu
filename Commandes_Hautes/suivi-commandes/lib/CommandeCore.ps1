@@ -8,6 +8,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $script:CommandeCdeFolderName = 'Cde Sap, Ctus'
 $script:CommandeDefinitionSuffix = '_Definition.txt'
 $script:CommandeFicheSuffix = '_Fiche-de-constit.txt'
+$script:CommandeCidForceExcel = $false   # test : force la lecture du CID par Excel
 $script:CommandeZipFileName = 'commandes-db.zip'
 $script:CommandeDatabaseJsonName = 'commandes-db.json'
 $script:CommandeManifestJsonName = 'manifest.json'
@@ -1922,6 +1923,160 @@ function Get-CommandeOpenXmlCellText {
     return $text.Trim()
 }
 
+function Read-CommandeCidCellsFromExcel {
+    # Fichier CID protege (chiffre / droits d'acces) : illisible comme archive XML. On le lit alors par Excel,
+    # en lecture seule, avec le compte connecte. Retourne les cellules "colonne:ligne" des colonnes A, C, G et H de l'onglet Elec.
+    param([string]$CidPath)
+
+    $reader = {
+        param($Path)
+        $result = @{}
+        $excel = $null
+        $workbook = $null
+        $created = $false
+        $started = $false
+        $previousAlerts = $true
+        $toText = {
+            param($Value)
+            if ($null -eq $Value) { return '' }
+            if ($Value -is [double]) {
+                if ([Math]::Abs($Value - [Math]::Round($Value)) -lt 1e-9) { return ([int64][Math]::Round($Value)).ToString([cultureinfo]::InvariantCulture) }
+                return $Value.ToString('R', [cultureinfo]::InvariantCulture)
+            }
+            return ([string]$Value).Trim()
+        }
+        try {
+            try {
+                $excel = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application')
+            }
+            catch {
+                $excel = New-Object -ComObject Excel.Application
+                $started = $true
+                $excel.Visible = $false
+            }
+            try { $previousAlerts = $excel.DisplayAlerts } catch { $previousAlerts = $true }
+            $excel.DisplayAlerts = $false
+            try { $excel.AskToUpdateLinks = $false } catch { }
+            try { $excel.AutomationSecurity = 3 } catch { }
+
+            $countBefore = 0
+            try { $countBefore = [int]$excel.Workbooks.Count } catch { $countBefore = 0 }
+            $workbooks = $excel.Workbooks
+            $missing = [Type]::Missing
+            $opened = $null
+            $openError = 'Ouverture impossible.'
+            foreach ($argList in @(
+                [object[]]@($Path, [int]0, $true, $missing, $missing, $missing, $true),
+                [object[]]@($Path, [int]0, $true)
+            )) {
+                try {
+                    $opened = $workbooks.GetType().InvokeMember('Open', [Reflection.BindingFlags]::InvokeMethod, $null, $workbooks, $argList)
+                    break
+                }
+                catch {
+                    $openError = $_.Exception.Message
+                    $opened = $null
+                }
+            }
+            if ($null -eq $opened) { throw $openError }
+            $workbook = $opened
+            try { $created = ([int]$excel.Workbooks.Count) -gt $countBefore } catch { $created = $true }
+            if ($created) {
+                $isReadOnly = $false
+                try { $isReadOnly = [bool]$workbook.ReadOnly } catch { $isReadOnly = $false }
+                if (-not $isReadOnly) {
+                    try { $workbook.ChangeFileAccess(3) | Out-Null } catch { }
+                    try { $isReadOnly = [bool]$workbook.ReadOnly } catch { $isReadOnly = $false }
+                }
+                if (-not $isReadOnly) { throw 'Ouverture en lecture seule refusee.' }
+            }
+
+            $sheet = $null
+            $names = New-Object System.Collections.Generic.List[string]
+            foreach ($candidate in @($workbook.Worksheets)) {
+                $candidateName = ([string]$candidate.Name).Trim()
+                [void]$names.Add($candidateName)
+                if ($candidateName.Equals('Elec', [System.StringComparison]::OrdinalIgnoreCase)) { $sheet = $candidate }
+            }
+            if ($null -eq $sheet) { throw ('Onglet Elec introuvable dans le fichier CID. Onglets : ' + ($names.ToArray() -join ', ')) }
+
+            $used = $sheet.UsedRange
+            $lastRow = [int]$used.Row + [int]$used.Rows.Count - 1
+            if ($lastRow -lt 1) { return $result }
+            foreach ($column in 1, 3, 7, 8) {
+                $range = $sheet.Range($sheet.Cells.Item(1, $column), $sheet.Cells.Item($lastRow, $column))
+                $values = $range.Value2
+                for ($row = 1; $row -le $lastRow; $row++) {
+                    $raw = $null
+                    if ($values -is [System.Array]) { $raw = $values[$row, 1] } elseif ($row -eq 1) { $raw = $values }
+                    $text = & $toText $raw
+                    if (-not [string]::IsNullOrWhiteSpace($text)) { $result["${column}:${row}"] = $text }
+                }
+            }
+            # Cellules fusionnees : seule la premiere cellule porte la valeur.
+            for ($row = 1; $row -le $lastRow; $row++) {
+                if (-not $result.ContainsKey("3:${row}")) { continue }
+                foreach ($column in 1, 7, 8) {
+                    if ($result.ContainsKey("${column}:${row}")) { continue }
+                    $cell = $sheet.Cells.Item($row, $column)
+                    $merged = $false
+                    try { $merged = [bool]$cell.MergeCells } catch { $merged = $false }
+                    if (-not $merged) { continue }
+                    $anchor = & $toText $cell.MergeArea.Cells.Item(1, 1).Value2
+                    if (-not [string]::IsNullOrWhiteSpace($anchor)) { $result["${column}:${row}"] = $anchor }
+                }
+            }
+            return $result
+        }
+        finally {
+            if ($null -ne $workbook -and $created) {
+                try { $workbook.GetType().InvokeMember('Close', [Reflection.BindingFlags]::InvokeMethod, $null, $workbook, ([object[]]@($false))) | Out-Null } catch { }
+            }
+            if ($null -ne $workbook) {
+                try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($workbook) } catch { }
+            }
+            if ($null -ne $excel) {
+                try { $excel.DisplayAlerts = $previousAlerts } catch { }
+                if ($started) {
+                    try { $excel.Quit() } catch { }
+                    try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($excel) } catch { }
+                }
+            }
+        }
+    }
+
+    $session = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+    $runspace = [runspacefactory]::CreateRunspace($session)
+    $runspace.ApartmentState = 'STA'
+    $runspace.Open()
+    $powershell = [powershell]::Create()
+    try {
+        $powershell.Runspace = $runspace
+        [void]$powershell.AddScript($reader).AddArgument($CidPath)
+        $handle = $powershell.BeginInvoke()
+        if (-not $handle.AsyncWaitHandle.WaitOne(180000)) {
+            try { $powershell.Stop() } catch { }
+            throw 'Delai depasse (180 s) pendant la lecture du fichier CID par Excel.'
+        }
+        $output = @($powershell.EndInvoke($handle))
+        $cells = $null
+        foreach ($item in $output) {
+            if ($item -is [System.Collections.IDictionary]) { $cells = $item }
+        }
+        if ($null -eq $cells) {
+            $detail = @($powershell.Streams.Error | ForEach-Object { $_.Exception.Message }) -join ' '
+            if ([string]::IsNullOrWhiteSpace($detail)) { $detail = 'Lecture Excel du fichier CID interrompue.' }
+            throw $detail
+        }
+        return $cells
+    }
+    finally {
+        $powershell.Dispose()
+        $runspace.Close()
+        $runspace.Dispose()
+    }
+}
+
 function Get-CommandeCidMap {
     # Fichier CID (SUIVI des CID), onglet "Elec" : colonne A = RM_Elec, colonne C = n° de commande (sans SA),
     # colonne G = annee et colonne H = semaine de passage (date = lundi de cette semaine).
@@ -1966,9 +2121,26 @@ function Get-CommandeCidMap {
     $limiteAnciennete = [datetime]::Today.AddDays(-90)
     $rmCompletes = 0
     $formulaVide = 0
-    $zip = [System.IO.Compression.ZipFile]::OpenRead($temp)
+    # Un classeur .xlsm normal est une archive ZIP (signature PK). Protege / chiffre, il ne l'est plus : lecture par Excel.
+    $isZip = $false
+    $headerStream = [System.IO.File]::Open($temp, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    try {
+        $header = New-Object byte[] 4
+        $headerRead = $headerStream.Read($header, 0, 4)
+        $isZip = ($headerRead -ge 2 -and $header[0] -eq 0x50 -and $header[1] -eq 0x4B)
+    }
+    finally { $headerStream.Dispose() }
+    if ($script:CommandeCidForceExcel) { $isZip = $false }
+    $zip = $null
+    if ($isZip) {
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($temp)
+    }
+    else {
+        Write-CommandeRamasseLog -Text 'Fichier CID protege (non lisible directement) : lecture par Excel avec le compte connecte.' -ForegroundColor DarkYellow -Messages $Messages
+    }
     try {
         try {
+            if ($isZip) {
             $workbook = Read-CommandeZipXml -Zip $zip -EntryName 'xl/workbook.xml'
             $rels = Read-CommandeZipXml -Zip $zip -EntryName 'xl/_rels/workbook.xml.rels'
             if ($null -eq $workbook -or $null -eq $rels) {
@@ -2069,6 +2241,10 @@ function Get-CommandeCidMap {
                     }
                 }
             }
+            }
+            else {
+                $cells = Read-CommandeCidCellsFromExcel -CidPath $CidPath
+            }
             $rowNumbers = New-Object System.Collections.Generic.List[int]
             foreach ($cellKey in @($cells.Keys)) {
                 $bits = ([string]$cellKey).Split(':')
@@ -2118,7 +2294,7 @@ function Get-CommandeCidMap {
         }
     }
     finally {
-        $zip.Dispose()
+        if ($null -ne $zip) { $zip.Dispose() }
         Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
     }
 
