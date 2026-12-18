@@ -2772,12 +2772,15 @@ table.pilot-stats td.sel { outline: 2px solid #1f4e5f; outline-offset: -2px; bac
 table.pilot-stats tr.total td { border-top: 2px solid #1f4e5f; }
 #ligne-PILOT .grille th input.filtre-col { display: block; box-sizing: border-box; width: 100%; min-width: 0; margin: 3px 0 0; padding: 0 3px; height: 16px; border: 1px solid #c5d0d4; border-radius: 2px; background: #fff; color: #1c2830; font-family: Segoe UI, sans-serif; font-size: 11px; font-weight: 400; line-height: 14px; }
 #ligne-PILOT .rapport { width: 100%; }
-body.noel h1::before { content: "\1F384  "; }
+body.noel h1 .sapin { position: relative; display: inline-block; margin-right: 0.35em; line-height: 1; cursor: pointer; }
+body.noel h1 .sapin.allume { filter: drop-shadow(0 0 3px #ffe08a) drop-shadow(0 0 8px rgba(255, 176, 46, 0.9)); }
+body.noel h1 .sapin .lumiere { position: absolute; width: 3px; height: 3px; border-radius: 50%; pointer-events: none; box-shadow: 0 0 4px 1px currentColor; animation: sapin-scintille 0.85s ease-in-out infinite alternate; }
+@keyframes sapin-scintille { from { opacity: 0.25; transform: scale(0.65); } to { opacity: 1; transform: scale(1.2); } }
 body.noel h1 .pere-noel { position: relative; display: inline-block; margin-left: 0.35em; line-height: 1; cursor: pointer; }
-.larme-scene { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 80; }
-.larme { position: absolute; width: 5px; height: 7px; pointer-events: none; animation: larme-tombe 1.8s cubic-bezier(0.32, 0.02, 0.68, 0.28) forwards; }
-@keyframes larme-tombe { 0% { opacity: 0; transform: translateY(0) scale(0.7); } 5% { opacity: 0.95; transform: translateY(0) scale(1); } 100% { opacity: 0.95; transform: translateY(var(--chute)); } }
-@media (prefers-reduced-motion: reduce) { .larme { animation-duration: 0.7s; } }
+body.noel h1 .pere-noel .chance { position: absolute; left: 50%; top: 38%; font-size: 0.95em; line-height: 1; pointer-events: none; animation: chance-pop 1.7s ease forwards; }
+@keyframes chance-pop { 0% { opacity: 0; transform: translate(-50%, -30%) scale(0.35); } 16% { opacity: 1; transform: translate(-50%, -62%) scale(1.18); } 30% { opacity: 1; transform: translate(-50%, -48%) scale(1); } 68% { opacity: 1; transform: translate(-50%, -48%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -48%) scale(0.9); } }
+@media (prefers-reduced-motion: reduce) { body.noel h1 .sapin .lumiere { animation: none; opacity: 0.9; } body.noel h1 .pere-noel .chance { animation: chance-fixe 1s ease forwards; } }
+@keyframes chance-fixe { 0% { opacity: 0; transform: translate(-50%, -48%) scale(1); } 15% { opacity: 1; transform: translate(-50%, -48%) scale(1); } 70% { opacity: 1; transform: translate(-50%, -48%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -48%) scale(1); } }
 </style>
 </head>
 <body>
@@ -3385,36 +3388,54 @@ $($panels.ToString())
     document.body.className += (document.body.className ? ' ' : '') + 'noel';
     var titre = document.querySelector('h1');
     if (!titre || titre.querySelector('.pere-noel')) return;
+    var sapin = document.createElement('span');
+    sapin.className = 'sapin';
+    sapin.appendChild(document.createTextNode('\uD83C\uDF84'));
+    sapin.addEventListener('click', function (ev) {
+      if (ev.stopPropagation) ev.stopPropagation();
+      var allume = (' ' + sapin.className + ' ').indexOf(' allume ') >= 0;
+      var anciennes = sapin.querySelectorAll('.lumiere');
+      for (var i = anciennes.length - 1; i >= 0; i--) sapin.removeChild(anciennes[i]);
+      if (allume) {
+        sapin.className = 'sapin';
+        return;
+      }
+      sapin.className = 'sapin allume';
+      var spots = [
+        { l: '46%', t: '22%', c: '#ffe08a', d: '0s' },
+        { l: '30%', t: '42%', c: '#ffb703', d: '0.2s' },
+        { l: '62%', t: '40%', c: '#fff6d0', d: '0.35s' },
+        { l: '40%', t: '58%', c: '#ffd166', d: '0.1s' },
+        { l: '56%', t: '62%', c: '#fff', d: '0.45s' }
+      ];
+      for (var s = 0; s < spots.length; s++) {
+        var lum = document.createElement('span');
+        lum.className = 'lumiere';
+        lum.style.left = spots[s].l;
+        lum.style.top = spots[s].t;
+        lum.style.color = spots[s].c;
+        lum.style.background = spots[s].c;
+        lum.style.animationDelay = spots[s].d;
+        sapin.appendChild(lum);
+      }
+    });
+    titre.insertBefore(sapin, titre.firstChild);
     var pere = document.createElement('span');
     pere.className = 'pere-noel';
     pere.appendChild(document.createTextNode('\uD83C\uDF85'));
     pere.addEventListener('click', function (ev) {
       if (ev.stopPropagation) ev.stopPropagation();
-      var rect = pere.getBoundingClientRect();
-      var largeur = 5;
-      var x = rect.left + rect.width * 0.617 - largeur / 2;
-      var y = rect.top + rect.height * 0.50;
-      var chute = Math.max(0, window.innerHeight - y - 1);
-      var scene = document.createElement('div');
-      scene.className = 'larme-scene';
-      var goutte = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      goutte.setAttribute('class', 'larme');
-      goutte.setAttribute('viewBox', '0 0 8 12');
-      goutte.setAttribute('aria-hidden', 'true');
-      goutte.style.left = x + 'px';
-      goutte.style.top = y + 'px';
-      goutte.style.setProperty('--chute', chute + 'px');
-      var forme = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      forme.setAttribute('d', 'M4 0.3C4 0.3 0.5 5.2 0.5 7.6a3.5 3.5 0 1 0 7 0C7.5 5.2 4 0.3 4 0.3z');
-      forme.setAttribute('fill', '#7eb6d4');
-      goutte.appendChild(forme);
-      scene.appendChild(goutte);
-      document.body.appendChild(scene);
+      var deja = pere.querySelector('.chance');
+      if (deja && deja.parentNode) deja.parentNode.removeChild(deja);
+      var main = document.createElement('span');
+      main.className = 'chance';
+      main.appendChild(document.createTextNode('\uD83E\uDD1E'));
+      pere.appendChild(main);
       var retirer = function () {
-        if (scene.parentNode) scene.parentNode.removeChild(scene);
+        if (main.parentNode) main.parentNode.removeChild(main);
       };
-      goutte.addEventListener('animationend', retirer);
-      setTimeout(retirer, 2200);
+      main.addEventListener('animationend', retirer);
+      setTimeout(retirer, 1900);
     });
     titre.appendChild(pere);
   }
