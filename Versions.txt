@@ -355,3 +355,4 @@ V353 - Drainer CID : fichier CID protege (non ZIP) lu par Excel en lecture seule
 V354 - IHM_NONO : bouton renomme Configuration profils, logo calendrier/sablier (IconPlanif.png, couleurs du logo Plani_prod) a sa droite
 V355 - IHM_NONO : contour du sablier accentue dans le logo de planification (IconPlanif.png)
 V356 - Planificateur NONO (sans Planificateur Windows) : lancements planifies dans une application ouverte avec IHM_NONO (clic sur le logo ; demarrage reduit automatique) ; _CONFIG\planificateur.ps1 : Drainer Commandes 7h30, Maj_Plani 8h00 et 14h00 ; Maj_Plani_IHM.ps1 -AutoClose
+V357 - Plani : clic sur le Pere Noel du titre, une larme discrete coule puis s'efface

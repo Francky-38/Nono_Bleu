@@ -2773,7 +2773,11 @@ table.pilot-stats tr.total td { border-top: 2px solid #1f4e5f; }
 #ligne-PILOT .grille th input.filtre-col { display: block; box-sizing: border-box; width: 100%; min-width: 0; margin: 3px 0 0; padding: 0 3px; height: 16px; border: 1px solid #c5d0d4; border-radius: 2px; background: #fff; color: #1c2830; font-family: Segoe UI, sans-serif; font-size: 11px; font-weight: 400; line-height: 14px; }
 #ligne-PILOT .rapport { width: 100%; }
 body.noel h1::before { content: "\1F384  "; }
-body.noel h1::after { content: "  \1F385"; }
+body.noel h1 .pere-noel { position: relative; display: inline-block; margin-left: 0.35em; line-height: 1; cursor: pointer; }
+body.noel h1 .pere-noel .larme { position: absolute; left: 62%; top: 46%; width: 6px; height: 9px; overflow: visible; pointer-events: none; animation: larme-coule 1.05s ease-in forwards; }
+@keyframes larme-coule { 0% { opacity: 0; transform: translateY(0) scale(0.65); } 14% { opacity: 0.9; transform: translateY(1px) scale(1); } 100% { opacity: 0; transform: translateY(12px) scale(0.92); } }
+@media (prefers-reduced-motion: reduce) { body.noel h1 .pere-noel .larme { animation: larme-fond 0.4s ease-out forwards; } }
+@keyframes larme-fond { 0% { opacity: 0.85; } 100% { opacity: 0; } }
 </style>
 </head>
 <body>
@@ -3379,6 +3383,29 @@ $($panels.ToString())
     if (window.location.search.indexOf('noel=1') >= 0) periode = true;
     if (!periode) return;
     document.body.className += (document.body.className ? ' ' : '') + 'noel';
+    var titre = document.querySelector('h1');
+    if (!titre || titre.querySelector('.pere-noel')) return;
+    var pere = document.createElement('span');
+    pere.className = 'pere-noel';
+    pere.appendChild(document.createTextNode('\uD83C\uDF85'));
+    pere.addEventListener('click', function (ev) {
+      if (ev.stopPropagation) ev.stopPropagation();
+      var goutte = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      goutte.setAttribute('class', 'larme');
+      goutte.setAttribute('viewBox', '0 0 8 12');
+      goutte.setAttribute('aria-hidden', 'true');
+      var forme = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      forme.setAttribute('d', 'M4 0.3C4 0.3 0.5 5.2 0.5 7.6a3.5 3.5 0 1 0 7 0C7.5 5.2 4 0.3 4 0.3z');
+      forme.setAttribute('fill', '#7eb6d4');
+      goutte.appendChild(forme);
+      pere.appendChild(goutte);
+      var retirer = function () {
+        if (goutte.parentNode) goutte.parentNode.removeChild(goutte);
+      };
+      goutte.addEventListener('animationend', retirer);
+      setTimeout(retirer, 1200);
+    });
+    titre.appendChild(pere);
   }
   decorerNoel();
   ajusterCadres();
