@@ -357,3 +357,4 @@ V355 - IHM_NONO : contour du sablier accentue dans le logo de planification (Ico
 V356 - Planificateur NONO (sans Planificateur Windows) : lancements planifies dans une application ouverte avec IHM_NONO (clic sur le logo ; demarrage reduit automatique) ; _CONFIG\planificateur.ps1 : Drainer Commandes 7h30, Maj_Plani 8h00 et 14h00 ; Maj_Plani_IHM.ps1 -AutoClose
 V357 - Plani : clic sur le Pere Noel du titre, une larme discrete coule puis s'efface
 V358 - Plani : la larme part sous l'oeil du Pere Noel et tombe jusqu'en bas de l'ecran
+V359 - Plani : clic Pere Noel montre les doigts croises, clic sapin allume les lumieres
