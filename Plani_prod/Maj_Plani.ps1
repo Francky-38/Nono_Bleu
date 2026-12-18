@@ -2774,10 +2774,10 @@ table.pilot-stats tr.total td { border-top: 2px solid #1f4e5f; }
 #ligne-PILOT .rapport { width: 100%; }
 body.noel h1::before { content: "\1F384  "; }
 body.noel h1 .pere-noel { position: relative; display: inline-block; margin-left: 0.35em; line-height: 1; cursor: pointer; }
-body.noel h1 .pere-noel .larme { position: absolute; left: 62%; top: 46%; width: 6px; height: 9px; overflow: visible; pointer-events: none; animation: larme-coule 1.05s ease-in forwards; }
-@keyframes larme-coule { 0% { opacity: 0; transform: translateY(0) scale(0.65); } 14% { opacity: 0.9; transform: translateY(1px) scale(1); } 100% { opacity: 0; transform: translateY(12px) scale(0.92); } }
-@media (prefers-reduced-motion: reduce) { body.noel h1 .pere-noel .larme { animation: larme-fond 0.4s ease-out forwards; } }
-@keyframes larme-fond { 0% { opacity: 0.85; } 100% { opacity: 0; } }
+.larme-scene { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 80; }
+.larme { position: absolute; width: 5px; height: 7px; pointer-events: none; animation: larme-tombe 1.8s cubic-bezier(0.32, 0.02, 0.68, 0.28) forwards; }
+@keyframes larme-tombe { 0% { opacity: 0; transform: translateY(0) scale(0.7); } 5% { opacity: 0.95; transform: translateY(0) scale(1); } 100% { opacity: 0.95; transform: translateY(var(--chute)); } }
+@media (prefers-reduced-motion: reduce) { .larme { animation-duration: 0.7s; } }
 </style>
 </head>
 <body>
@@ -3390,20 +3390,31 @@ $($panels.ToString())
     pere.appendChild(document.createTextNode('\uD83C\uDF85'));
     pere.addEventListener('click', function (ev) {
       if (ev.stopPropagation) ev.stopPropagation();
+      var rect = pere.getBoundingClientRect();
+      var largeur = 5;
+      var x = rect.left + rect.width * 0.617 - largeur / 2;
+      var y = rect.top + rect.height * 0.50;
+      var chute = Math.max(0, window.innerHeight - y - 1);
+      var scene = document.createElement('div');
+      scene.className = 'larme-scene';
       var goutte = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       goutte.setAttribute('class', 'larme');
       goutte.setAttribute('viewBox', '0 0 8 12');
       goutte.setAttribute('aria-hidden', 'true');
+      goutte.style.left = x + 'px';
+      goutte.style.top = y + 'px';
+      goutte.style.setProperty('--chute', chute + 'px');
       var forme = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       forme.setAttribute('d', 'M4 0.3C4 0.3 0.5 5.2 0.5 7.6a3.5 3.5 0 1 0 7 0C7.5 5.2 4 0.3 4 0.3z');
       forme.setAttribute('fill', '#7eb6d4');
       goutte.appendChild(forme);
-      pere.appendChild(goutte);
+      scene.appendChild(goutte);
+      document.body.appendChild(scene);
       var retirer = function () {
-        if (goutte.parentNode) goutte.parentNode.removeChild(goutte);
+        if (scene.parentNode) scene.parentNode.removeChild(scene);
       };
       goutte.addEventListener('animationend', retirer);
-      setTimeout(retirer, 1200);
+      setTimeout(retirer, 2200);
     });
     titre.appendChild(pere);
   }
