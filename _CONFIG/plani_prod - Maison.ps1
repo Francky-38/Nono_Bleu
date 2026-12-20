@@ -8,10 +8,16 @@
 
 # PlaniProdDir : projet autonome Plani_prod. Au clic sur Maj_Plani, plani_prod.ps1, Auteurs.csv, modele.json, commandes-db.zip et postes.json y sont copies (memes sous-dossiers).
 
+# PlansDir : dossier des plans. Dans Plani_prod, chaque n° de plan du cadre Suivi est un lien qui ouvre <PlansDir>\<n° de plan>.tif. Vide : pas de lien.
+
+# DemandePlansDir : a chaque generation de Plani_prod, un fichier texte <aaaa-mm-jj_hh-mm-ss>.txt (un n° de plan par ligne, seulement les plans des commandes affichees dans la page) y est ecrit. Vide : pas de fichier.
+
 $Config = @{
     OutputPath = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données sur serveur X\AIDE BUS\ZZZ PREPA DU W\Plani_prod.html'
     TractionDir = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données sur serveur X\MEC_ANNY'
     PlaniProdDir = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données sur serveur X\AIDE BUS\ZZZ PREPA DU W\Plani_prod'
+    PlansDir = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données sur serveur X\AIDE BUS\ZZZ PREPA DU W\Plani_prod\_PLANS'
+    DemandePlansDir = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Donnée sur poste\Dev\Demande de plans'
     LiaisonPath = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données intranet\test_liaison.xlsm'
 }
 

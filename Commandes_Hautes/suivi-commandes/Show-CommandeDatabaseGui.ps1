@@ -220,6 +220,10 @@ function Get-CommandeReportLineStyle {
         return [PSCustomObject]@{ Color = [System.Drawing.Color]::FromArgb(20, 80, 150); Bold = $true }
     }
 
+    if ($trimmed -like 'Écarts affichés*') {
+        return [PSCustomObject]@{ Color = [System.Drawing.Color]::FromArgb(90, 90, 110); Bold = $false }
+    }
+
     if ($trimmed -like 'Propres à*') {
         return [PSCustomObject]@{ Color = [System.Drawing.Color]::FromArgb(90, 90, 110); Bold = $false }
     }
@@ -243,6 +247,8 @@ function Set-CommandeCompareResultText {
         $script:ReportRegularFont = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Regular)
         $script:ReportBoldFont = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
         $script:ReportLinkFont = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Underline)
+        $script:ReportMonoFont = New-Object System.Drawing.Font('Consolas', 9, [System.Drawing.FontStyle]::Regular)
+        $script:ReportMonoBoldFont = New-Object System.Drawing.Font('Consolas', 9, [System.Drawing.FontStyle]::Bold)
     }
 
     $handleCreated = $ResultBox.IsHandleCreated
@@ -277,6 +283,17 @@ function Set-CommandeCompareResultText {
                     Label  = $display
                 })
                 $ResultBox.AppendText($suffix)
+                continue
+            }
+
+            if ($line.StartsWith("TABLE`t") -or $line.StartsWith("TABLEH`t")) {
+                $isHeader = $line.StartsWith("TABLEH`t")
+                $tableText = ($line -split "`t", 2)[1]
+                $ResultBox.SelectionStart = $ResultBox.TextLength
+                $ResultBox.SelectionLength = 0
+                $ResultBox.SelectionColor = if ($isHeader) { [System.Drawing.Color]::FromArgb(40, 50, 120) } else { [System.Drawing.Color]::FromArgb(30, 30, 30) }
+                $ResultBox.SelectionFont = if ($isHeader) { $script:ReportMonoBoldFont } else { $script:ReportMonoFont }
+                $ResultBox.AppendText($tableText + $suffix)
                 continue
             }
 

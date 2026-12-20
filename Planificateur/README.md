@@ -1,4 +1,4 @@
-﻿# Planificateur NONO
+# Planificateur NONO
 
 Lance des programmes à des jours et heures donnés, **sans le Planificateur de tâches Windows** : la planification tourne dans une application ouverte pendant la journée (IHM_NONO la lance et la ferme avec elle).
 
@@ -20,6 +20,9 @@ Tâches initiales :
 |---|---|---|---|
 | Drainer - Commandes | tous les jours | 07:30 | `_ROBOTS\drainer\Build-CommandeDatabase.ps1 -Force` |
 | Maj_Plani | tous les jours | 08:00 et 14:00 | `Plani_prod\Maj_Plani_IHM.ps1 -AutoClose` |
+| Drainer - SOPT | tous les lundis | 07:45 | `_ROBOTS\drainer\Build-SoptDatabase.ps1 -Force` |
+| Drainer - EG | tous les lundis | 07:45 | `_ROBOTS\drainer\Build-RefServeurDatabase.ps1 -Profile EG -Force` |
+| Drainer - NG | tous les lundis | 07:45 | `_ROBOTS\drainer\Build-RefServeurDatabase.ps1 -Profile NG -Force` |
 
 - Une seule tâche tourne à la fois ; les autres attendent (le Drainer de 07:30 est donc terminé avant Maj_Plani de 08:00).
 - **Rattrapage** : si le Planificateur démarre après l'heure prévue, la tâche est lancée quand même si le retard est inférieur à `RattrapageMinutes` (60 par défaut). Chaque créneau n'est lancé qu'une fois, même si IHM_NONO est relancée (`_DATA\planificateur_etat.json`, non versionné).

@@ -1,4 +1,4 @@
-﻿# Configuration du Planificateur NONO
+# Configuration du Planificateur NONO
 # Emplacement : Nono_bleu\_CONFIG (fichier commun aux profils Maison / Iveco, sans variante)
 #
 # Le Planificateur tourne tant que son application est ouverte (elle est lancee par IHM_NONO) :
@@ -47,6 +47,36 @@ $Config = @{
             Arguments       = @('-AutoClose')
             SuccesTexte     = 'Termine.'
             DureeMaxMinutes = 30
+        }
+        @{
+            Id              = 'drainer-sopt'
+            Nom             = 'Drainer - SOPT'
+            Actif           = $true
+            Jours           = @('Lun')
+            Heures          = @('07:45')
+            Script          = '_ROBOTS\drainer\Build-SoptDatabase.ps1'
+            Arguments       = @('-Force')
+            DureeMaxMinutes = 120
+        }
+        @{
+            Id              = 'drainer-eg'
+            Nom             = 'Drainer - EG'
+            Actif           = $true
+            Jours           = @('Lun')
+            Heures          = @('07:45')
+            Script          = '_ROBOTS\drainer\Build-RefServeurDatabase.ps1'
+            Arguments       = @('-Profile', 'EG', '-Force')
+            DureeMaxMinutes = 120
+        }
+        @{
+            Id              = 'drainer-ng'
+            Nom             = 'Drainer - NG'
+            Actif           = $true
+            Jours           = @('Lun')
+            Heures          = @('07:45')
+            Script          = '_ROBOTS\drainer\Build-RefServeurDatabase.ps1'
+            Arguments       = @('-Profile', 'NG', '-Force')
+            DureeMaxMinutes = 120
         }
     )
 }

@@ -17,6 +17,9 @@ $script:CommandeModeleFileName = 'modele.json'
 $script:CommandeAppIconFileName = 'nono bleu.ico'
 $script:CommandeAppLogoFileName = 'nono bleu.png'
 
+# Plans (FT / n° de plan) lus dans le fichier BE de chaque affaire (onglet Synthèse).
+. (Join-Path $PSScriptRoot 'CommandePlansBe.ps1')
+
 function Get-ProjectsRootPath {
     $dir = $PSScriptRoot
     for ($i = 0; $i -lt 8; $i++) {
@@ -76,6 +79,7 @@ function Get-CommandeBuiltInDefaults {
         PilotagePath      = ''
         CidPath           = ''
         ExportClientPath  = ''
+        FtListe           = @()
     }
 }
 
@@ -104,6 +108,7 @@ function Merge-CommandeDefaults {
         PilotagePath       = [string]$BuiltIn.PilotagePath
         CidPath            = [string]$BuiltIn.CidPath
         ExportClientPath   = [string]$BuiltIn.ExportClientPath
+        FtListe            = @($BuiltIn.FtListe)
     }
 
     if ($null -eq $Overlay) {
@@ -163,6 +168,9 @@ function Merge-CommandeDefaults {
     }
     if ($null -ne $Overlay.PSObject.Properties['ExportClientPath']) {
         $merged.ExportClientPath = [string]$Overlay.ExportClientPath
+    }
+    if ($null -ne $Overlay.PSObject.Properties['FtListe']) {
+        $merged.FtListe = @(Get-BeFtList -Text $Overlay.FtListe)
     }
 
     return $merged
@@ -2433,6 +2441,7 @@ function Add-CommandeCidComplements {
             AffaireDossier = ''
             PathCommande   = ''
             PathMethode    = ''
+            Plans          = @()
             SuiveurMarche  = ''
             RaBe           = ''
             AssistantBe    = ''
@@ -2651,6 +2660,7 @@ function Add-CommandeMethodeComplements {
             AffaireDossier = ''
             PathCommande   = ''
             PathMethode    = $folder.Path
+            Plans          = @()
             SuiveurMarche  = ''
             RaBe           = ''
             AssistantBe    = ''
@@ -2791,6 +2801,84 @@ function Get-CommandeRmvFromPdf {
     return ''
 }
 
+function Get-CommandePlanFtList {
+    # FT recherchées dans le fichier BE : FtListe de _CONFIG\commandes.ps1. Liste vide : plans non recherchés.
+    return @((Get-CommandeDefaults).FtListe)
+}
+function Get-CommandePlanFolders {
+    # Dossier ou chercher le fichier BE d'une commande : son dossier (Path BE) ; si c'est le sous-dossier des commandes
+    # (ex. "Cde Sap, Ctus", cas de la racine large), le dossier de l'affaire qui le contient (le .xlsm n'est jamais dans "Cde Sap, Ctus").
+    param([string]$PathCommande)
+    $folders = New-Object System.Collections.Generic.List[string]
+    $path = ([string]$PathCommande).Trim().TrimEnd('\')
+    if ([string]::IsNullOrWhiteSpace($path)) {
+        return @()
+    }
+    # Le fichier BE n'est jamais dans le sous-dossier des commandes : on remonte au dossier de l'affaire.
+    if ((Split-Path -Leaf $path).Equals((Get-CommandeCdeFolderName), [System.StringComparison]::OrdinalIgnoreCase)) {
+        $parent = Split-Path -Parent $path
+        if (-not [string]::IsNullOrWhiteSpace($parent)) { [void]$folders.Add($parent) }
+    }
+    else {
+        [void]$folders.Add($path)
+    }
+    return @($folders.ToArray())
+}
+
+function Get-CommandePlansForPair {
+    # Couples FT / n° de plan d'une commande, lus (une seule fois par affaire) dans le fichier BE de son dossier.
+    param(
+        [Parameter(Mandatory = $true)]$Pair,
+        [string[]]$FtList,
+        [hashtable]$Cache,
+        [hashtable]$OrdersByFolder,
+        [hashtable]$Stats,
+        $Warnings,
+        $Messages
+    )
+
+    $plans = New-Object System.Collections.Generic.List[object]
+    if (@($FtList).Count -eq 0) {
+        return @()
+    }
+    $numeroKey = ([string]$Pair.NumeroCommande).Trim().ToUpperInvariant()
+    foreach ($folder in @(Get-CommandePlanFolders -PathCommande ([string]$Pair.PathCommande))) {
+        $cacheKey = $folder.ToUpperInvariant()
+        if (-not $Cache.ContainsKey($cacheKey)) {
+            $orders = @()
+            if ($OrdersByFolder.ContainsKey($cacheKey)) { $orders = @($OrdersByFolder[$cacheKey].ToArray()) }
+            $info = $null
+            try {
+                $info = Get-BePlansForAffaire -Folder $folder -Orders $orders -Ft $FtList
+                if ($info.Found) {
+                    $Stats.Files++
+                    Write-CommandeRamasseLog -Text ("  Plans BE : {0} -> {1} couple(s) FT / plan" -f $info.File, $info.PlanRows) -Messages $Messages
+                    foreach ($note in @($info.Notes)) {
+                        Write-CommandeRamasseLog -Text ("  Plans BE : $note") -ForegroundColor DarkYellow -Messages $Messages
+                    }
+                }
+            }
+            catch {
+                $Stats.Errors++
+                $warning = "Plans BE non lus ($folder) : $($_.Exception.Message)"
+                if ($null -ne $Warnings) { [void]$Warnings.Add($warning) }
+                Write-CommandeRamasseLog -Text "AVERTISSEMENT : $warning" -ForegroundColor DarkYellow -Messages $Messages
+                $info = $null
+            }
+            $Cache[$cacheKey] = $info
+        }
+        $info = $Cache[$cacheKey]
+        if ($null -eq $info -or -not $info.Found) { continue }
+        if ($info.ByOrder.ContainsKey($numeroKey)) {
+            foreach ($item in @($info.ByOrder[$numeroKey].ToArray())) {
+                [void]$plans.Add([PSCustomObject]@{ Ft = [string]$item.Ft; Plan = [string]$item.Plan })
+            }
+        }
+        break
+    }
+    return @($plans.ToArray())
+}
+
 function Build-CommandeDatabase {
     param(
         [Parameter(Mandatory = $true)]
@@ -2872,6 +2960,36 @@ function Build-CommandeDatabase {
     $rmvPdfSansRmv = 0
     $pairTotal = $pairs.Count
     $pairIndex = 0
+
+    # Plans (FT / n° de plan) : lus dans le fichier BE de chaque affaire, onglet Synthèse (liste de FT : FtListe de _CONFIG\commandes.ps1).
+    $planFtList = @()
+    try {
+        $planFtList = @(Get-CommandePlanFtList)
+    }
+    catch {
+        $warning = "Liste des FT des plans non lue (FtListe de commandes.ps1) : $($_.Exception.Message)"
+        [void]$warnings.Add($warning)
+        Write-CommandeRamasseLog -Text "AVERTISSEMENT : $warning" -ForegroundColor DarkYellow -Messages $messages
+    }
+    $planCache = @{}
+    $planStats = @{ Files = 0; Errors = 0; Commandes = 0 }
+    $planOrdersByFolder = @{}
+    foreach ($pair in $pairs) {
+        foreach ($planFolder in @(Get-CommandePlanFolders -PathCommande ([string]$pair.PathCommande))) {
+            $planKey = $planFolder.ToUpperInvariant()
+            if (-not $planOrdersByFolder.ContainsKey($planKey)) {
+                $planOrdersByFolder[$planKey] = New-Object System.Collections.Generic.List[string]
+            }
+            [void]$planOrdersByFolder[$planKey].Add([string]$pair.NumeroCommande)
+        }
+    }
+    if ($planFtList.Count -eq 0) {
+        Write-CommandeRamasseLog -Text "Plans BE : aucune FtListe dans _CONFIG\commandes.ps1, plans non recherchés." -ForegroundColor DarkYellow -Messages $messages
+    }
+    else {
+        Write-CommandeRamasseLog -Text ("Plans BE : FT recherchées : {0}" -f ($planFtList -join ', ')) -ForegroundColor DarkYellow -Messages $messages
+    }
+
     Write-CommandeRamasseLog -Text "Lecture des fichiers Definition / Fiche..." -ForegroundColor DarkYellow -Messages $messages
     foreach ($pair in $pairs) {
         $pairIndex++
@@ -2905,11 +3023,15 @@ function Build-CommandeDatabase {
                 if ([string]::IsNullOrWhiteSpace($rmv)) { $rmvPdfSansRmv++ } else { $rmvCount++ }
             }
 
+            $plans = @(Get-CommandePlansForPair -Pair $pair -FtList $planFtList -Cache $planCache -OrdersByFolder $planOrdersByFolder -Stats $planStats -Warnings $warnings -Messages $messages)
+            if ($plans.Count -gt 0) { $planStats.Commandes++ }
+
             [void]$commandes.Add([PSCustomObject]@{
                 NumeroCommande = $pair.NumeroCommande
                 AffaireDossier = $pair.AffaireDossier
                 PathCommande   = $pair.PathCommande
                 PathMethode    = $pathMethode
+                Plans          = $plans
                 SuiveurMarche  = ''
                 RaBe           = ''
                 AssistantBe    = ''
@@ -2937,6 +3059,9 @@ function Build-CommandeDatabase {
         }
     }
 
+    if ($planFtList.Count -gt 0) {
+        Write-CommandeRamasseLog -Text ("Plans BE : {0} commande(s) avec plan(s), {1} fichier(s) BE lu(s), {2} erreur(s)" -f $planStats.Commandes, $planStats.Files, $planStats.Errors) -ForegroundColor DarkCyan -Messages $messages
+    }
     Write-CommandeRamasseLog -Text ("RMV (PDF de synthese) : {0} renseigne(s), {1} PDF sans RMV, {2} commande(s) sans PDF" -f $rmvCount, $rmvPdfSansRmv, $rmvSansPdf) -ForegroundColor DarkCyan -Messages $messages
     Add-CommandeMethodeComplements -Commandes $commandes -MethodeFolder $resolvedMethodeFolder -ExportClientPath $ExportClientPath -ModeleMap $modeleMap -Warnings $warnings -Messages $messages
     try {
@@ -4087,6 +4212,86 @@ function Get-CommandeSimilarityDiffSectionLines {
     return @($sectionLines.ToArray())
 }
 
+function Format-CommandeSimilaritySummaryLines {
+    # Tableau récapitulatif des comparaisons réalisées (une ligne par commande comparée, dans l'ordre du classement).
+    # Lignes préfixées TABLEH (en-tête) / TABLE (corps) : affichées en police à chasse fixe par l'IHM.
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Commande,
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyCollection()]
+        [object[]]$Results,
+
+        [ValidateSet('OPT-CT', 'FLF')]
+        [string]$Mode = 'OPT-CT'
+    )
+
+    $limit = {
+        param([string]$Text, [int]$Max)
+        if ($Text.Length -le $Max) { return $Text }
+        return $Text.Substring(0, $Max - 1) + '…'
+    }
+
+    $headers = @('Rang', 'Commande', 'Modèle', 'VAN', 'Affaire')
+    if ($Mode -eq 'FLF') {
+        $headers += @('FLF en plus/moins', 'Quantités', 'Facteur')
+    }
+    else {
+        $headers += @('Commentaires', 'CT', 'OPT', 'Facteur')
+    }
+
+    $rows = New-Object System.Collections.Generic.List[object]
+    $rank = 1
+    foreach ($result in @($Results)) {
+        $candidate = $result.Commande
+        $score = $result.Score
+        $cells = New-Object System.Collections.Generic.List[string]
+        [void]$cells.Add([string]$rank)
+        [void]$cells.Add(([string]$candidate.NumeroCommande).Trim())
+        [void]$cells.Add((& $limit (Get-CommandeTextProperty -Commande $candidate -Name 'Modele') 28))
+        [void]$cells.Add((Get-CommandeFirstVan -Commande $candidate))
+        [void]$cells.Add((& $limit (Get-CommandeTextProperty -Commande $candidate -Name 'AffaireDossier') 28))
+        if ($Mode -eq 'FLF') {
+            [void]$cells.Add((Format-CommandeScorePart -Left $score.FlfsLeft -Right $score.FlfsRight))
+            [void]$cells.Add([string]$score.FlfsQuantity)
+        }
+        else {
+            [void]$cells.Add((Format-CommandeScorePart -Left $score.CommentairesLeft -Right $score.CommentairesRight))
+            [void]$cells.Add((Format-CommandeScorePart -Left $score.CtsLeft -Right $score.CtsRight))
+            [void]$cells.Add((Format-CommandeScorePart -Left $score.OptsLeft -Right $score.OptsRight))
+        }
+        [void]$cells.Add([string]$score.Total)
+        [void]$rows.Add($cells.ToArray())
+        $rank++
+    }
+
+    $widths = New-Object 'int[]' $headers.Count
+    for ($column = 0; $column -lt $headers.Count; $column++) {
+        $widths[$column] = ([string]$headers[$column]).Length
+        foreach ($row in $rows) {
+            $widths[$column] = [Math]::Max($widths[$column], ([string]$row[$column]).Length)
+        }
+    }
+
+    $formatRow = {
+        param([object[]]$Cells)
+        $parts = New-Object System.Collections.Generic.List[string]
+        for ($column = 0; $column -lt $widths.Count; $column++) {
+            [void]$parts.Add(([string]$Cells[$column]).PadRight($widths[$column]))
+        }
+        return ($parts.ToArray() -join ' | ').TrimEnd()
+    }
+
+    $lines = New-Object System.Collections.Generic.List[string]
+    [void]$lines.Add("--- Résumé des comparaisons avec $($Commande.NumeroCommande) ($($rows.Count) commande$(if ($rows.Count -gt 1) { 's' } else { '' }) comparée$(if ($rows.Count -gt 1) { 's' } else { '' })) ---")
+    [void]$lines.Add("TABLEH`t" + (& $formatRow $headers))
+    [void]$lines.Add("TABLE`t" + (($widths | ForEach-Object { '-' * $_ }) -join '-+-'))
+    foreach ($row in $rows) {
+        [void]$lines.Add("TABLE`t" + (& $formatRow $row))
+    }
+    [void]$lines.Add('Écarts affichés : propres à la commande de référence + propres à la commande comparée = total.')
+    return @($lines.ToArray())
+}
 function Format-CommandeSimilarityResultText {
     param(
         [Parameter(Mandatory = $true)]
@@ -4158,6 +4363,11 @@ function Format-CommandeSimilarityResultText {
         return ($lines.ToArray() -join [Environment]::NewLine).TrimEnd()
     }
 
+    foreach ($summaryLine in @(Format-CommandeSimilaritySummaryLines -Commande $Commande -Results $Results -Mode $Mode)) {
+        [void]$lines.Add($summaryLine)
+    }
+    [void]$lines.Add(' ')
+
     $rank = 1
     foreach ($result in @($Results)) {
         $candidate = $result.Commande
@@ -4222,6 +4432,29 @@ function Format-CommandePathLinkLines {
         [void]$lines.Add("LINK`t$display`t$($entry.Path)")
     }
 
+    return @($lines.ToArray())
+}
+
+function Format-CommandePlansLines {
+    # Couples FT / n° de plan de la commande (champ Plans, absent des anciennes bases).
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Commande
+    )
+
+    $plans = @()
+    if ($null -ne $Commande.PSObject.Properties['Plans'] -and $null -ne $Commande.Plans) {
+        $plans = @($Commande.Plans)
+    }
+    $lines = New-Object System.Collections.Generic.List[string]
+    if ($plans.Count -eq 0) {
+        [void]$lines.Add('Plans (FT / N° plan) : (aucun)')
+        return @($lines.ToArray())
+    }
+    [void]$lines.Add("Plans (FT / N° plan) : $($plans.Count)")
+    foreach ($plan in $plans) {
+        [void]$lines.Add(("  {0} / {1}" -f [string]$plan.Ft, [string]$plan.Plan))
+    }
     return @($lines.ToArray())
 }
 
@@ -4477,6 +4710,9 @@ function Format-CommandeDetailText {
     [void]$lines.Add("Entrée EL : $(Get-CommandeTextProperty -Commande $Commande -Name 'EntreeEl')")
     foreach ($pathLine in @(Format-CommandePathLinkLines -Commande $Commande -ShowPath)) {
         [void]$lines.Add($pathLine)
+    }
+    foreach ($planLine in @(Format-CommandePlansLines -Commande $Commande)) {
+        [void]$lines.Add($planLine)
     }
     [void]$lines.Add('')
 

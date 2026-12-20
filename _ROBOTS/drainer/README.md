@@ -1,4 +1,4 @@
-# Drainer — ramassage multi-sources
+﻿# Drainer — ramassage multi-sources
 
 Robot PowerShell qui regroupe les ramasses de données :
 
@@ -16,6 +16,8 @@ Robot PowerShell qui regroupe les ramasses de données :
 - **Fichier CID** (`CidPath`, `SUIVI des CID 2026 .xlsm`, espace avant `.xlsm`), onglet `Elec` : colonne A = **RM_Elec** (champ `RmElec`, repris dans le détail de suivi-commandes et dans les tableaux de Plani_prod), colonne C = n° de commande (sans SA, espaces et séparateurs acceptés). Si l'**Entrée EL** est vide après lecture du pilotage, elle est complétée avec le **lundi** de la semaine de passage donnée par la colonne G (année) et la colonne H (semaine ISO). Une commande avec cette semaine est aussi gardée dans l'onglet Pilot même hors du filtre Entrée EL (J-60). Si elle n'est pas dans la base, ses informations viennent d'`ExportClient.csv`, comme pour les dossiers méthodes. Les commandes hors base dont la date d'entrée (lundi de la semaine G/H) est antérieure à aujourd'hui - 21 jours ne sont pas ramassées (celles déjà en base gardent leur RM_Elec). Les lignes du CID dont l'Entrée EL (lundi de la semaine G/H) est antérieure à J-90 sont ignorées (ni RM_Elec, ni ajout). Si le fichier CID est protégé (chiffré, accessible seulement avec le compte de la station, donc plus une archive ZIP lisible), il est lu par **Excel en lecture seule** avec le compte connecté ; Excel doit donc être installé et la ramasse lancée depuis une session ayant accès au fichier.
 
 - **PDF de synthese SAP** (dossier `Cde Sap, Ctus` de chaque affaire, fichier `<affaire ou commande>SA-NN.pdf`) : pour chaque commande, le PDF d'indice NN le plus eleve est lu (page SYNTHESE COMMANDE, texte du PDF, sans outil externe) et la valeur a droite de **RMV** est stockee dans le champ `Rmv`, repris dans le detail de suivi-commandes et la fiche des tableaux de Plani_prod. Les commandes ajoutees depuis le CID ou les dossiers methodes n'ont pas de PDF : RMV vide. Le journal indique le nombre de RMV renseignes, de PDF sans RMV et de commandes sans PDF.
+
+- **Plans BE** (fichier `.xlsm` du dossier de l'affaire portant le n° de commande, onglet `Synthèse`, sans Excel) : pour chaque commande ayant un ou plusieurs plans, la ramasse (racine et racine large) stocke les couples **FT / n° de plan** dans le champ `Plans` de la commande. Les FT recherchées sont dans `_CONFIG\commandes.ps1` (`FtListe`) ; liste vide ou absente : plans non recherchés. Pas de fichier BE dans le dossier de l'affaire : aucun traitement (les sous-dossiers ne sont pas parcourus, et le fichier n'est jamais cherché dans `Cde Sap, Ctus`). Les couples sont repris dans le détail de suivi-commandes (après Path BE et Path méthodes) et dans le cadre Suivi de Plani_prod. Une base ancienne n'a pas de plans tant que le Drainer Commandes n'a pas été relancé. Le journal indique le nombre de commandes avec plans, de fichiers BE lus et d'erreurs.
 
 ## Lancement
 

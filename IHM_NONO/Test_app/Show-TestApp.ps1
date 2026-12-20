@@ -40,6 +40,7 @@ function Import-TestConfigHashtable {
 }
 
 $script:NonoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+. (Join-Path $script:NonoRoot 'Commandes_Hautes\suivi-commandes\lib\CommandePlansBe.ps1')
 $script:PilotageConfig = Import-TestConfigHashtable -LiteralPath (Join-Path $script:NonoRoot '_CONFIG\commandes.ps1')
 $script:LiaisonConfig = Import-TestConfigHashtable -LiteralPath (Join-Path $script:NonoRoot '_CONFIG\plani_prod.ps1')
 $script:DefaultUrl1 = 'https://ivecogroup.sharepoint.com/sites/INDICATEURSPilotages/Documents partages/Rédacteurs technique/SAISIE_Pilotages.xlsm'
@@ -954,6 +955,96 @@ function Start-MaqGxExport {
     }
 }
 
+function Start-BeRecovery {
+    $box = $script:BeJournal
+    $script:BeList.Items.Clear()
+    $script:BeFileBox.Text = ''
+    $path = $script:BeFolderBox.Text.Trim().Trim('"')
+    $ft = @(Get-BeFtList -Text $script:BeFtBox.Text)
+    if ([string]::IsNullOrWhiteSpace($path)) {
+        [System.Windows.Forms.MessageBox]::Show("Indiquez le dossier de l'affaire.", 'Application de test', 'OK', 'Information') | Out-Null
+        return
+    }
+    if ($ft.Count -eq 0) {
+        [System.Windows.Forms.MessageBox]::Show('Indiquez au moins un numéro de FT.', 'Application de test', 'OK', 'Information') | Out-Null
+        return
+    }
+    $script:BeRunButton.Enabled = $false
+    $script:BeTab.UseWaitCursor = $true
+    [System.Windows.Forms.Application]::DoEvents()
+    $total = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        $file = $null
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            $file = Get-Item -LiteralPath $path
+        }
+        elseif (Test-Path -LiteralPath $path -PathType Container) {
+            $order = Get-BeOrderFromPath $path
+            if ($order -eq '') {
+                throw "Aucun n° de commande (ex. 202501643SA) dans le chemin : $path"
+            }
+            Add-Journal -Text ("Commande du chemin : {0}" -f $order) -Box $box
+            $found = Find-BeWorkbook -Folder $path -Order $order
+            if ($null -eq $found.File) {
+                $names = ''
+                if (@($found.Found).Count -gt 0) { $names = ' Fichiers .xlsm du dossier : ' + (@($found.Found) -join ', ') }
+                throw ("Aucun fichier .xlsm contenant {0} dans son nom dans ce dossier (sous-dossiers non parcourus) : aucun traitement.{1}" -f $order, $names)
+            }
+            $file = $found.File
+            if ($found.Candidates -gt 1) {
+                Add-Journal -Text ("{0} fichiers correspondent : le plus récent est retenu." -f $found.Candidates) -Box $box
+            }
+        }
+        else {
+            throw "Dossier introuvable : $path"
+        }
+        $script:BeFileBox.Text = $file.FullName
+        Add-Journal -Text ("Fichier : {0} (modifié le {1:dd/MM/yyyy HH:mm})" -f $file.Name, $file.LastWriteTime) -Box $box
+
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $sheet = Read-XlsxSheetCells -Path $file.FullName -SheetName 'Synthèse'
+        Add-Journal -Text ("Onglet Synthèse lu en mémoire : {0} cellule(s), {1} ligne(s) ({2:N1} s, sans Excel)." -f $sheet.Cells.Count, $sheet.MaxRow, $watch.Elapsed.TotalSeconds) -Box $box
+        $layout = Find-BeSyntheseLayout -Cells $sheet.Cells -MaxRow $sheet.MaxRow -MaxColumn $sheet.MaxColumn
+        foreach ($note in $layout.Notes) {
+            $noteColor = [System.Drawing.Color]::DarkGreen
+            if ($note.Warning) { $noteColor = [System.Drawing.Color]::DarkOrange }
+            Add-Journal -Text $note.Text -Color $noteColor -Box $box
+        }
+        $result = Get-BeSynthesePlans -Cells $sheet.Cells -LastRow $sheet.MaxRow -Ft $ft -HeaderRow $layout.HeaderRow -FirstRow $layout.FirstRow -FirstOrderColumn $layout.FirstOrderColumn
+
+        $orderText = @($result.Orders | ForEach-Object { '{0} ({1})' -f $_.Name, (ConvertTo-BeColumnLetter $_.Column) }) -join ', '
+        Add-Journal -Text ("{0} CT ; commandes : {1} ; plans en colonne {2}." -f $result.CtCount, $orderText, (ConvertTo-BeColumnLetter $result.PlanColumn)) -Box $box
+        $script:BeList.BeginUpdate()
+        try {
+            foreach ($item in $result.Rows) {
+                $row = New-Object System.Windows.Forms.ListViewItem([string]$item.Ft)
+                [void]$row.SubItems.Add([string]$item.Commande)
+                [void]$row.SubItems.Add([string]$item.Caractere)
+                [void]$row.SubItems.Add([string]$item.Plan)
+                [void]$script:BeList.Items.Add($row)
+            }
+        }
+        finally { $script:BeList.EndUpdate() }
+        foreach ($stat in $result.FtStats) {
+            $color = [System.Drawing.Color]::DarkGreen
+            if ($stat.Plans -eq 0) { $color = [System.Drawing.Color]::DarkOrange }
+            Add-Journal -Text ("FT {0} : {1} ligne(s) dans le tableau, {2} plan(s) retenu(s)." -f $stat.Ft, $stat.Lignes, $stat.Plans) -Color $color -Box $box
+        }
+        if ($result.FtStats.Count -gt 1) {
+            Add-Journal -Text ("Total : {0} FT, {1} plan(s)." -f $result.FtStats.Count, $result.Rows.Count) -Color ([System.Drawing.Color]::DarkGreen) -Box $box
+        }
+    }
+    catch {
+        Add-Journal -Text $_.Exception.Message -Color ([System.Drawing.Color]::DarkRed) -Box $box
+    }
+    finally {
+        $total.Stop()
+        Add-Journal -Text ("Temps de traitement : {0:N2} s" -f $total.Elapsed.TotalSeconds) -Color ([System.Drawing.Color]::DarkBlue) -Box $box
+        $script:BeTab.UseWaitCursor = $false
+        $script:BeRunButton.Enabled = $true
+    }
+}
+
 function Show-OrderResult {
     $order = $script:OrderBox.Text.Trim()
     if ([string]::IsNullOrWhiteSpace($order)) {
@@ -1110,6 +1201,44 @@ function Update-ExcelRead {
     }
 }
 
+function New-BeTestWorkbook {
+    # Classeur de test minimal (zip OpenXML) : onglet "Autre" et, si demandé, onglet "Synthèse".
+    param([string]$Path, [bool]$WithSynthese)
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $main = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    $sheets = '<sheet name="Autre" sheetId="1" r:id="rId1"/>'
+    $rels = '<Relationship Id="rId1" Target="worksheets/sheet1.xml"/>'
+    $entries = New-Object System.Collections.Generic.List[object]
+    [void]$entries.Add(@('xl/worksheets/sheet1.xml', "<worksheet $main><sheetData><row r=`"1`"><c r=`"A1`" t=`"inlineStr`"><is><t>rien</t></is></c></row></sheetData></worksheet>"))
+    if ($WithSynthese) {
+        $sheets += '<sheet name="Synthèse" sheetId="2" r:id="rId2"/>'
+        $rels += '<Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/>'
+        $strings = @('CT1', 'CT2', 'X', 'x', 'P1 / P2', 'P3 P1', 'P9', 'P5', '202501643SA', '202501644SA', 'Plans', 'VARIANTE')
+        $sst = ($strings | ForEach-Object { "<si><t>$_</t></si>" }) -join ''
+        [void]$entries.Add(@('xl/sharedStrings.xml', "<sst $main>$sst</sst>"))
+        $rowsXml = '<row r="7"><c r="T7" t="s"><v>8</v></c><c r="U7" t="s"><v>9</v></c><c r="V7" t="s"><v>10</v></c></row>' +
+            '<row r="8"><c r="A8" t="s"><v>11</v></c></row>' +
+            '<row r="9"><c r="A9" t="s"><v>0</v></c><c r="Q9"><v>740110</v></c><c r="T9" t="s"><v>2</v></c><c r="V9" t="s"><v>4</v></c></row>' +
+            '<row r="10"><c r="Q10"><v>740110</v></c><c r="V10" t="inlineStr"><is><r><t>P3 </t></r><r><t>P1</t></r></is></c></row>' +
+            '<row r="11"><c r="A11" t="s"><v>1</v></c><c r="Q11"><v>740111</v></c><c r="U11" t="s"><v>3</v></c><c r="V11" t="s"><v>6</v></c></row>' +
+            '<row r="12"><c r="Q12"><v>740110</v></c><c r="V12" t="s"><v>7</v></c></row>'
+        [void]$entries.Add(@('xl/worksheets/sheet2.xml', "<worksheet $main><sheetData>$rowsXml</sheetData></worksheet>"))
+    }
+    $relNs = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    [void]$entries.Add(@('xl/workbook.xml', "<workbook $main $relNs><sheets>$sheets</sheets></workbook>"))
+    [void]$entries.Add(@('xl/_rels/workbook.xml.rels', "<Relationships xmlns=`"http://schemas.openxmlformats.org/package/2006/relationships`">$rels</Relationships>"))
+    $zip = [System.IO.Compression.ZipFile]::Open($Path, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($pair in $entries) {
+            $entry = $zip.CreateEntry([string]$pair[0])
+            $writer = New-Object System.IO.StreamWriter($entry.Open(), (New-Object System.Text.UTF8Encoding $false))
+            try { $writer.Write([string]$pair[1]) } finally { $writer.Dispose() }
+        }
+    }
+    finally { $zip.Dispose() }
+}
+
 function Invoke-SelfTest {
     $sample = Find-CommandeDetails -Order '202601215SA' `
         -Orders @('Commande', '202601215SA', '202600463SA') `
@@ -1181,6 +1310,60 @@ function Invoke-SelfTest {
     finally {
         Remove-Item -LiteralPath $probe -Recurse -Force -ErrorAction SilentlyContinue
     }
+    $beRoot = Join-Path $env:TEMP ('be-test-' + [guid]::NewGuid().ToString('n'))
+    $beDir = Join-Path $beRoot 'Affaire\202501643SA'
+    New-Item -ItemType Directory -Path $beDir -Force | Out-Null
+    try {
+        if ((Get-BeOrderFromPath $beDir) -ne '202501643SA') { throw 'N° de commande du chemin inattendu.' }
+        $good = Join-Path $beDir 'BE 202501643SA v2.xlsm'
+        $old = Join-Path $beDir 'BE 202501643SA v1.xlsm'
+        $decoy = Join-Path $beDir 'Autre 202401111SA.xlsm'
+        New-BeTestWorkbook -Path $old -WithSynthese $false
+        New-BeTestWorkbook -Path $good -WithSynthese $true
+        New-BeTestWorkbook -Path $decoy -WithSynthese $false
+        New-BeTestWorkbook -Path (Join-Path $beDir '~$BE 202501643SA v3.xlsm') -WithSynthese $false
+        (Get-Item -LiteralPath $old).LastWriteTime = (Get-Date).AddDays(-3)
+        (Get-Item -LiteralPath $good).LastWriteTime = (Get-Date).AddDays(-1)
+        (Get-Item -LiteralPath $decoy).LastWriteTime = Get-Date
+        $found = Find-BeWorkbook -Folder $beDir -Order '202501643SA'
+        if ($null -eq $found.File -or $found.File.Name -ne 'BE 202501643SA v2.xlsm' -or $found.Candidates -ne 2) { throw 'Fichier BE inattendu.' }
+        $subDir = Join-Path $beRoot 'Affaire\202509999SA'
+        New-Item -ItemType Directory -Path (Join-Path $subDir 'sous') -Force | Out-Null
+        New-BeTestWorkbook -Path (Join-Path $subDir 'sous\BE 202509999SA.xlsm') -WithSynthese $true
+        if ($null -ne (Find-BeWorkbook -Folder $subDir -Order '202509999SA').File) { throw 'Les sous-dossiers ne doivent pas être parcourus.' }
+        $sheet = Read-XlsxSheetCells -Path $good -SheetName 'Synthese'
+        $layoutOk = Find-BeSyntheseLayout -Cells $sheet.Cells -MaxRow $sheet.MaxRow -MaxColumn $sheet.MaxColumn
+        if ($layoutOk.FirstRow -ne 9 -or $layoutOk.FirstOrderColumn -ne 20 -or $layoutOk.HeaderRow -ne 7 -or @($layoutOk.Notes | Where-Object { $_.Warning }).Count -ne 0) { throw 'Repères attendus (ligne 9, colonne T) non confirmés.' }
+        $shift = @{}
+        $shift['3:1'] = 'Titre'; $shift['11:1'] = 'Variante'
+        $shift['4:21'] = '202509999SA'; $shift['7:23'] = '202501643SA'; $shift['7:24'] = 'Plans'
+        $shift['12:1'] = 'CT1'; $shift['12:17'] = '740110'; $shift['12:23'] = 'X'; $shift['12:24'] = 'P1 / P7'
+        $layoutShift = Find-BeSyntheseLayout -Cells $shift -MaxRow 12 -MaxColumn 24
+        if ($layoutShift.FirstRow -ne 12 -or $layoutShift.FirstOrderColumn -ne 23 -or $layoutShift.HeaderRow -ne 7 -or @($layoutShift.Notes | Where-Object { $_.Warning }).Count -ne 2) { throw 'Recalage des repères inattendu.' }
+        $shifted = Get-BeSynthesePlans -Cells $shift -LastRow 12 -Ft '740110' -HeaderRow $layoutShift.HeaderRow -FirstRow $layoutShift.FirstRow -FirstOrderColumn $layoutShift.FirstOrderColumn
+        if ((@($shifted.Rows | ForEach-Object { $_.Plan }) -join ',') -ne 'P1,P7' -or $shifted.PlanColumn -ne 24) { throw 'Plans après recalage inattendus.' }
+        $layoutNone = Find-BeSyntheseLayout -Cells @{} -MaxRow 0 -MaxColumn 0
+        if ($layoutNone.FirstRow -ne 9 -or $layoutNone.FirstOrderColumn -ne 20 -or @($layoutNone.Notes | Where-Object { $_.Warning }).Count -ne 2) { throw 'Repères absents : valeurs par défaut attendues.' }
+        $result = Get-BeSynthesePlans -Cells $sheet.Cells -LastRow $sheet.MaxRow -Ft '740110'
+        if (@($result.Orders).Count -ne 2 -or $result.PlanColumn -ne 22 -or $result.CtCount -ne 2 -or $result.FtRows -ne 3) { throw 'Structure de Synthèse inattendue.' }
+        $text = (@($result.Rows | ForEach-Object { '{0}/{1}/{2}' -f $_.Commande, $_.Caractere, $_.Plan }) -join ';')
+        $expected = '202501643SA/X/P1;202501643SA/X/P2;202501643SA/X/P3;202501644SA/x/P5'
+        if ($text -ne $expected) { throw "Plans inattendus : $text" }
+        if ((@(Get-BeFtList -Text 'a, b;c  A / d') -join '|') -ne 'a|b|c|d') { throw 'Liste de FT inattendue.' }
+        $multi = Get-BeSynthesePlans -Cells (Read-XlsxSheetCells -Path $good -SheetName 'Synthèse').Cells -LastRow $sheet.MaxRow -Ft @('740110', '740111 999999')
+        $multiText = (@($multi.Rows | ForEach-Object { '{0}/{1}/{2}/{3}' -f $_.Ft, $_.Commande, $_.Caractere, $_.Plan }) -join ';')
+        if ($multiText -ne ($expected.Split(';') | ForEach-Object { '740110/' + $_ } | Out-String).Trim().Replace("`r`n", ';') + ';740111/202501644SA/x/P9') { throw "Plans multi-FT inattendus : $multiText" }
+        $stat = @($multi.FtStats | ForEach-Object { '{0}:{1}:{2}' -f $_.Ft, $_.Lignes, $_.Plans }) -join ','
+        if ($stat -ne '740110:3:4,740111:1:1,999999:0:0') { throw "Statistiques par FT inattendues : $stat" }
+        $none = Get-BeSynthesePlans -Cells (Read-XlsxSheetCells -Path $good -SheetName 'Synthèse').Cells -LastRow 12 -Ft '999999'
+        if (@($none.Rows).Count -ne 0) { throw 'FT inconnue : aucun plan attendu.' }
+        $failed = $false
+        try { [void](Read-XlsxSheetCells -Path $good -SheetName 'Absent') } catch { $failed = ($_.Exception.Message -like "*introuvable*Onglets*") }
+        if (-not $failed) { throw 'Onglet absent : erreur attendue.' }
+    }
+    finally {
+        Remove-Item -LiteralPath $beRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
     'logique ok'
     'direct=' + $direct
 }
@@ -1237,6 +1420,12 @@ $tabs.Size = New-Object System.Drawing.Size(924, 684)
 $tabs.Padding = New-Object System.Drawing.Point(12, 6)
 [void]$form.Controls.Add($tabs)
 
+$bePage = New-Object System.Windows.Forms.TabPage
+$bePage.Text = 'Récup info dans fic BE'
+$bePage.BackColor = [System.Drawing.Color]::White
+$bePage.UseVisualStyleBackColor = $false
+$script:BeTab = $bePage
+[void]$tabs.TabPages.Add($bePage)
 $maqPage = New-Object System.Windows.Forms.TabPage
 $maqPage.Text = 'Maq-GX'
 $maqPage.BackColor = [System.Drawing.Color]::White
@@ -1386,8 +1575,71 @@ $script:Journal.BackColor = [System.Drawing.Color]::White
 $script:Journal.Font = New-Object System.Drawing.Font('Consolas', 9)
 [void]$script:UiParent.Controls.Add($script:Journal)
 
+$script:UiParent = $bePage
+
+[void](Add-FieldLabel -Text "Dossier de l'affaire (ou fichier .xlsm)" -X 16 -Y 12)
+$script:BeFolderBox = Add-FieldBox -Text '' -X 16 -Y 32 -Width 780
+$script:BeFolderBrowse = New-Object System.Windows.Forms.Button
+$script:BeFolderBrowse.Text = 'Parcourir...'
+$script:BeFolderBrowse.Location = New-Object System.Drawing.Point(806, 30)
+$script:BeFolderBrowse.Size = New-Object System.Drawing.Size(100, 27)
+$script:BeFolderBrowse.UseVisualStyleBackColor = $false
+$script:BeFolderBrowse.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
+$script:BeFolderBrowse.Add_Click({
+    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dialog.Description = "Dossier de l'affaire"
+    if (Test-Path -LiteralPath $script:BeFolderBox.Text.Trim().Trim('"') -PathType Container) {
+        $dialog.SelectedPath = $script:BeFolderBox.Text.Trim().Trim('"')
+    }
+    if ($dialog.ShowDialog() -eq 'OK') {
+        $script:BeFolderBox.Text = $dialog.SelectedPath
+    }
+})
+[void]$script:UiParent.Controls.Add($script:BeFolderBrowse)
+
+$beFtDefault = '740110'
+if ($null -ne $script:PilotageConfig -and $script:PilotageConfig.ContainsKey('FtListe')) {
+    $beFtConfigured = @(Get-BeFtList -Text $script:PilotageConfig.FtListe)
+    if ($beFtConfigured.Count -gt 0) { $beFtDefault = ($beFtConfigured -join ', ') }
+}
+[void](Add-FieldLabel -Text 'FT (FtListe dans _CONFIG\commandes.ps1)' -X 16 -Y 70)
+$script:BeFtBox = Add-FieldBox -Text $beFtDefault -X 230 -Y 66 -Width 400
+$script:BeRunButton = New-Object System.Windows.Forms.Button
+$script:BeRunButton.Text = 'Récupérer les plans'
+$script:BeRunButton.Location = New-Object System.Drawing.Point(646, 64)
+$script:BeRunButton.Size = New-Object System.Drawing.Size(260, 28)
+$script:BeRunButton.UseVisualStyleBackColor = $false
+$script:BeRunButton.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
+$script:BeRunButton.Add_Click({ Start-BeRecovery })
+[void]$script:UiParent.Controls.Add($script:BeRunButton)
+
+[void](Add-FieldLabel -Text 'Fichier BE' -X 16 -Y 106)
+$script:BeFileBox = Add-FieldBox -Text '' -X 90 -Y 102 -Width 816
+$script:BeFileBox.ReadOnly = $true
+
+$script:BeList = New-Object System.Windows.Forms.ListView
+$script:BeList.Location = New-Object System.Drawing.Point(16, 134)
+$script:BeList.Size = New-Object System.Drawing.Size(890, 330)
+$script:BeList.View = 'Details'
+$script:BeList.FullRowSelect = $true
+$script:BeList.GridLines = $true
+[void]$script:BeList.Columns.Add('FT', 90)
+[void]$script:BeList.Columns.Add('Commande', 150)
+[void]$script:BeList.Columns.Add('Caractère', 80)
+[void]$script:BeList.Columns.Add('Plan', 540)
+[void]$script:UiParent.Controls.Add($script:BeList)
+
+[void](Add-FieldLabel -Text 'Journal' -X 16 -Y 472)
+$script:BeJournal = New-Object System.Windows.Forms.RichTextBox
+$script:BeJournal.ReadOnly = $true
+$script:BeJournal.Location = New-Object System.Drawing.Point(16, 494)
+$script:BeJournal.Size = New-Object System.Drawing.Size(890, 128)
+$script:BeJournal.BackColor = [System.Drawing.Color]::White
+$script:BeJournal.Font = New-Object System.Drawing.Font('Consolas', 9)
+[void]$script:UiParent.Controls.Add($script:BeJournal)
+
 $script:UiParent = $maqPage
-$tabs.SelectedTab = $maqPage
+$tabs.SelectedTab = $bePage
 
 [void](Add-FieldLabel -Text 'Maquette_GX' -X 16 -Y 12)
 $script:MaqTemplateBox = Add-FieldBox -Text 'C:\Users\franc\Projects\__Test\Maquette_GX-FT-.pptx' -X 16 -Y 32 -Width 780

@@ -806,6 +806,13 @@ namespace Nono
         public string PathMethode = "";
         public string SemainePassage = "";
         public List<string> Vans = new List<string>();
+        public List<PlaniPlan> Plans = new List<PlaniPlan>();
+    }
+
+    public sealed class PlaniPlan
+    {
+        public string Ft = "";
+        public string Plan = "";
     }
 
     public static class PlaniResumeIndex
@@ -826,10 +833,12 @@ namespace Nono
                 bool expectKey = false;
                 bool inLiteral = false;
                 bool inVans = false;
+                bool inPlans = false;
                 int unicodeLeft = 0;
                 int unicode = 0;
                 int objectDepth = 0;
                 int vanDepth = 0;
+                int plansDepth = 0;
                 var token = new StringBuilder();
                 var literal = new StringBuilder();
                 string key = null;
@@ -841,7 +850,10 @@ namespace Nono
                 string pathCommande = null;
                 string pathMethode = null;
                 string semaine = null;
+                string planFt = null;
+                string planNo = null;
                 var vans = new List<string>();
+                var plans = new List<PlaniPlan>();
                 int raw;
                 while ((raw = reader.Read()) != -1)
                 {
@@ -889,6 +901,13 @@ namespace Nono
                             {
                                 vans.Add(text);
                             }
+                            else if (inPlans)
+                            {
+                                if (objectDepth == 3)
+                                {
+                                    RememberPlan(key, text, ref planFt, ref planNo);
+                                }
+                            }
                             else if (objectDepth == 2)
                             {
                                 Remember(key, text, ref numero, ref affaire, ref client, ref vp, ref modele, ref pathCommande, ref pathMethode, ref semaine);
@@ -909,6 +928,13 @@ namespace Nono
                         if (inVans)
                         {
                             vans.Add(literal.ToString());
+                        }
+                        else if (inPlans)
+                        {
+                            if (objectDepth == 3)
+                            {
+                                RememberPlan(key, literal.ToString(), ref planFt, ref planNo);
+                            }
                         }
                         else if (objectDepth == 2)
                         {
@@ -938,6 +964,14 @@ namespace Nono
                             pathMethode = null;
                             semaine = null;
                             vans = new List<string>();
+                            plans = new List<PlaniPlan>();
+                            inPlans = false;
+                            plansDepth = 0;
+                        }
+                        else if (objectDepth == 3 && inPlans)
+                        {
+                            planFt = null;
+                            planNo = null;
                         }
                         key = null;
                         expectKey = true;
@@ -945,7 +979,7 @@ namespace Nono
                     }
                     if (ch == '[')
                     {
-                        if (!inVans && objectDepth == 2 && key == "VANs")
+                        if (!inVans && !inPlans && objectDepth == 2 && key == "VANs")
                         {
                             inVans = true;
                             vanDepth = 1;
@@ -954,15 +988,36 @@ namespace Nono
                         {
                             vanDepth++;
                         }
+                        else if (!inPlans && objectDepth == 2 && key == "Plans")
+                        {
+                            inPlans = true;
+                            plansDepth = 1;
+                        }
+                        else if (inPlans)
+                        {
+                            plansDepth++;
+                        }
                         containers.Push(false);
                         expectKey = false;
                         continue;
                     }
                     if (ch == '}')
                     {
+                        if (objectDepth == 3 && inPlans)
+                        {
+                            if (!string.IsNullOrEmpty(planNo))
+                            {
+                                var plan = new PlaniPlan();
+                                plan.Ft = planFt ?? "";
+                                plan.Plan = planNo;
+                                plans.Add(plan);
+                            }
+                            planFt = null;
+                            planNo = null;
+                        }
                         if (objectDepth == 2)
                         {
-                            Store(map, numero, affaire, client, vp, modele, pathCommande, pathMethode, semaine, vans);
+                            Store(map, numero, affaire, client, vp, modele, pathCommande, pathMethode, semaine, vans, plans);
                         }
                         if (containers.Count > 0)
                         {
@@ -987,6 +1042,15 @@ namespace Nono
                                 vanDepth = 0;
                             }
                         }
+                        if (inPlans)
+                        {
+                            plansDepth--;
+                            if (plansDepth <= 0)
+                            {
+                                inPlans = false;
+                                plansDepth = 0;
+                            }
+                        }
                         if (containers.Count > 0)
                         {
                             containers.Pop();
@@ -1004,7 +1068,7 @@ namespace Nono
                         key = null;
                         continue;
                     }
-                    if (!char.IsWhiteSpace(ch) && (inVans || (objectDepth == 2 && IsResumeKey(key))))
+                    if (!char.IsWhiteSpace(ch) && (inVans || (inPlans && objectDepth == 3) || (objectDepth == 2 && IsResumeKey(key))))
                     {
                         inLiteral = true;
                         literal.Length = 0;
@@ -1036,7 +1100,17 @@ namespace Nono
             else if (key == "SemainePassage") semaine = text;
         }
 
-        static void Store(Dictionary<string, PlaniResumeInfo> map, string numero, string affaire, string client, string vp, string modele, string pathCommande, string pathMethode, string semaine, List<string> vans)
+        static void RememberPlan(string key, string text, ref string planFt, ref string planNo)
+        {
+            if (text == "null")
+            {
+                return;
+            }
+            if (key == "Ft") planFt = text;
+            else if (key == "Plan") planNo = text;
+        }
+
+        static void Store(Dictionary<string, PlaniResumeInfo> map, string numero, string affaire, string client, string vp, string modele, string pathCommande, string pathMethode, string semaine, List<string> vans, List<PlaniPlan> plans)
         {
             if (string.IsNullOrEmpty(numero) || map.ContainsKey(numero))
             {
@@ -1054,6 +1128,10 @@ namespace Nono
             if (vans != null)
             {
                 info.Vans.AddRange(vans);
+            }
+            if (plans != null)
+            {
+                info.Plans.AddRange(plans);
             }
             map[numero] = info;
         }
@@ -1092,6 +1170,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $script:PlaniLogBox = $null
+$script:PlaniCommandesAffichees = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 $script:PlaniRunning = $false
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -1162,6 +1241,104 @@ function Resolve-PlaniOutputFile {
         return $output
     }
     return (Join-Path $output 'Plani_prod.html')
+}
+
+function Resolve-PlaniPlansDir {
+    # Dossier des plans (fichiers <n° de plan>.tif) ; vide si PlansDir n'est pas renseigné : les n° de plan restent alors sans lien.
+    param(
+        $Config,
+        [Parameter(Mandatory = $true)][string]$NonoRoot
+    )
+
+    $dir = ''
+    if ($null -ne $Config -and $Config.ContainsKey('PlansDir') -and $null -ne $Config.PlansDir) {
+        $dir = ([string]$Config.PlansDir).Trim().Trim('"')
+    }
+    if ([string]::IsNullOrWhiteSpace($dir)) {
+        return ''
+    }
+    if (-not [System.IO.Path]::IsPathRooted($dir)) {
+        $dir = Join-Path $NonoRoot $dir
+    }
+    return [System.IO.Path]::GetFullPath($dir)
+}
+
+function Resolve-PlaniDemandePlansDir {
+    # Dossier où est déposé le fichier texte "Demande de plans" ; vide si DemandePlansDir n'est pas renseigné : aucun fichier écrit.
+    param(
+        $Config,
+        [Parameter(Mandatory = $true)][string]$NonoRoot
+    )
+
+    $dir = ''
+    if ($null -ne $Config -and $Config.ContainsKey('DemandePlansDir') -and $null -ne $Config.DemandePlansDir) {
+        $dir = ([string]$Config.DemandePlansDir).Trim().Trim('"')
+    }
+    if ([string]::IsNullOrWhiteSpace($dir)) {
+        return ''
+    }
+    if (-not [System.IO.Path]::IsPathRooted($dir)) {
+        $dir = Join-Path $NonoRoot $dir
+    }
+    return [System.IO.Path]::GetFullPath($dir)
+}
+
+function Add-PlaniCommandesAffichees {
+    # Mémorise les commandes présentes dans les tableaux de la page (cellule Commande, plusieurs n° séparés par des virgules).
+    param([AllowNull()][string]$Numero)
+
+    foreach ($bit in ([string]$Numero).Split(',')) {
+        $key = ConvertTo-PlaniCommandeKey $bit
+        if (-not [string]::IsNullOrWhiteSpace($key)) {
+            [void]$script:PlaniCommandesAffichees.Add($key)
+        }
+    }
+}
+
+function Get-PlaniPlanNumbers {
+    # N° de plan (sans doublon, triés) des seules commandes affichées dans la page Plani_prod.
+    param(
+        $Index,
+        $Commandes
+    )
+
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $plans = New-Object System.Collections.Generic.List[string]
+    if ($null -ne $Index -and $null -ne $Commandes) {
+        foreach ($key in @($Index.Keys)) {
+            $item = $Index[$key]
+            if ($null -eq $item) { continue }
+            $lookup = ConvertTo-PlaniCommandeKey ([string]$item.Numero)
+            if ([string]::IsNullOrWhiteSpace($lookup)) { $lookup = ConvertTo-PlaniCommandeKey ([string]$key) }
+            if ([string]::IsNullOrWhiteSpace($lookup) -or -not $Commandes.Contains($lookup)) { continue }
+            foreach ($plan in @($item.Plans)) {
+                if ($null -eq $plan) { continue }
+                $number = ([string]$plan.Plan).Trim()
+                if ([string]::IsNullOrWhiteSpace($number)) { continue }
+                if ($seen.Add($number)) { [void]$plans.Add($number) }
+            }
+        }
+    }
+    $array = $plans.ToArray()
+    [Array]::Sort($array, [System.StringComparer]::OrdinalIgnoreCase)
+    return , $array
+}
+function Write-PlaniDemandePlans {
+    # Écrit <aaaa-mm-jj_hh-mm-ss>.txt (un n° de plan par ligne) dans le dossier de demande. Retourne le chemin, ou '' si rien n'est écrit.
+    param(
+        [string]$Dir,
+        [string[]]$Plans,
+        [datetime]$Now
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Dir) -or $null -eq $Plans -or $Plans.Count -eq 0) {
+        return ''
+    }
+    [void][System.IO.Directory]::CreateDirectory($Dir)
+    $file = Join-Path $Dir ($Now.ToString('yyyy-MM-dd_HH-mm-ss') + '.txt')
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($file, (($Plans -join "`r`n") + "`r`n"), $utf8)
+    return $file
 }
 
 function Resolve-PlaniTractionDir {
@@ -2153,6 +2330,7 @@ function New-PlaniLigneTable {
         if ($null -ne $CommandeParVp -and $CommandeParVp.ContainsKey($vp)) {
             $numero = [string]$CommandeParVp[$vp]
         }
+        Add-PlaniCommandesAffichees $numero
         $modele = Resolve-PlaniModele -Vp $vp -Modeles $Modeles
         $suiveur = ''
         $rabe = ''
@@ -2322,8 +2500,66 @@ function ConvertTo-PlaniLiaisonJson {
     return '{' + ($parts.ToArray() -join ',') + '}'
 }
 
+function Get-PlaniPlanFileNames {
+    # Noms des fichiers du dossier des plans (sans sous-dossiers), triés sans tenir compte de la casse.
+    param([string]$PlansDir)
+
+    if ([string]::IsNullOrWhiteSpace($PlansDir) -or -not (Test-Path -LiteralPath $PlansDir -PathType Container)) {
+        return , [string[]]@()
+    }
+    $names = New-Object System.Collections.Generic.List[string]
+    foreach ($file in [System.IO.Directory]::EnumerateFiles($PlansDir)) {
+        [void]$names.Add([System.IO.Path]::GetFileName($file))
+    }
+    $array = $names.ToArray()
+    [Array]::Sort($array, [System.StringComparer]::OrdinalIgnoreCase)
+    return , $array
+}
+
+function Find-PlaniPlanFiles {
+    # Fichiers (ordre alphabétique) dont le nom commence par le n° de plan, quelle que soit la fin du nom et l'extension.
+    # Ceux où le n° de plan est suivi d'un séparateur (point, tiret, espace...) passent avant ceux où il est suivi d'un chiffre ou d'une lettre.
+    # Au plus $Max fichiers sont retenus.
+    param(
+        [string[]]$Names,
+        [string]$Plan,
+        [int]$Max = 10
+    )
+
+    $prefix = ([regex]::Replace(([string]$Plan).Trim(), '[\\/:*?"<>|]', '_'))
+    if ([string]::IsNullOrWhiteSpace($prefix) -or $null -eq $Names -or $Names.Count -eq 0) {
+        return @()
+    }
+    $low = 0
+    $high = $Names.Count
+    while ($low -lt $high) {
+        $mid = $low + [int][Math]::Floor(($high - $low) / 2)
+        if ([string]::Compare($Names[$mid], $prefix, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { $low = $mid + 1 } else { $high = $mid }
+    }
+    $separated = New-Object System.Collections.Generic.List[string]
+    $others = New-Object System.Collections.Generic.List[string]
+    for ($i = $low; $i -lt $Names.Count; $i++) {
+        $name = $Names[$i]
+        if (-not $name.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { break }
+        if ($name.Length -eq $prefix.Length -or -not [char]::IsLetterOrDigit($name[$prefix.Length])) {
+            [void]$separated.Add($name)
+        }
+        else {
+            [void]$others.Add($name)
+        }
+    }
+    $all = New-Object System.Collections.Generic.List[string]
+    $all.AddRange($separated)
+    $all.AddRange($others)
+    if ($all.Count -gt $Max) { $all.RemoveRange($Max, $all.Count - $Max) }
+    return @($all.ToArray())
+}
 function ConvertTo-PlaniResumeJson {
-    param($Index)
+    param(
+        $Index,
+        [string[]]$PlanFiles = @(),
+        [bool]$PlanScan = $false
+    )
 
     if ($null -eq $Index -or $Index.Count -eq 0) {
         return '{}'
@@ -2344,7 +2580,20 @@ function ConvertTo-PlaniResumeJson {
             if ([string]::IsNullOrWhiteSpace([string]$van)) { continue }
             [void]$vans.Add((ConvertTo-PlaniJsonText ([string]$van)))
         }
-        $body = '{"numero":' + (ConvertTo-PlaniJsonText ([string]$item.Numero)) + ',"affaire":' + (ConvertTo-PlaniJsonText ([string]$item.Affaire)) + ',"client":' + (ConvertTo-PlaniJsonText ([string]$item.Client)) + ',"vp":' + (ConvertTo-PlaniJsonText ([string]$item.Vp)) + ',"modele":' + (ConvertTo-PlaniJsonText ([string]$item.Modele)) + ',"pathCommande":' + (ConvertTo-PlaniJsonText ([string]$item.PathCommande)) + ',"pathMethode":' + (ConvertTo-PlaniJsonText ([string]$item.PathMethode)) + ',"vans":[' + ($vans.ToArray() -join ',') + ']}'
+        $plans = New-Object System.Collections.Generic.List[string]
+        foreach ($plan in @($item.Plans)) {
+            if ($null -eq $plan -or [string]::IsNullOrWhiteSpace([string]$plan.Plan)) { continue }
+            $planFileJson = ''
+            if ($PlanScan) {
+                $found = New-Object System.Collections.Generic.List[string]
+                foreach ($foundName in @(Find-PlaniPlanFiles -Names $PlanFiles -Plan ([string]$plan.Plan))) {
+                    [void]$found.Add((ConvertTo-PlaniJsonText ([string]$foundName)))
+                }
+                $planFileJson = $found.ToArray() -join ','
+            }
+            [void]$plans.Add('{"ft":' + (ConvertTo-PlaniJsonText ([string]$plan.Ft)) + ',"plan":' + (ConvertTo-PlaniJsonText ([string]$plan.Plan)) + ',"fichiers":[' + $planFileJson + ']}')
+        }
+        $body = '{"numero":' + (ConvertTo-PlaniJsonText ([string]$item.Numero)) + ',"affaire":' + (ConvertTo-PlaniJsonText ([string]$item.Affaire)) + ',"client":' + (ConvertTo-PlaniJsonText ([string]$item.Client)) + ',"vp":' + (ConvertTo-PlaniJsonText ([string]$item.Vp)) + ',"modele":' + (ConvertTo-PlaniJsonText ([string]$item.Modele)) + ',"pathCommande":' + (ConvertTo-PlaniJsonText ([string]$item.PathCommande)) + ',"pathMethode":' + (ConvertTo-PlaniJsonText ([string]$item.PathMethode)) + ',"vans":[' + ($vans.ToArray() -join ',') + '],"plans":[' + ($plans.ToArray() -join ',') + ']}'
         [void]$parts.Add((ConvertTo-PlaniJsonText $lookup) + ':' + $body)
     }
     if ($parts.Count -eq 0) {
@@ -2532,6 +2781,7 @@ function New-PlaniPilotPanel {
         foreach ($row in ($Rows | Sort-Object Date, Numero)) {
             if ($null -eq $row) { continue }
             $count++
+            Add-PlaniCommandesAffichees ([string]$row.Numero)
             $rowClass = ''
             if ($row.Ouvert) { $rowClass = Get-PlaniOpenRowClass -Level ([int]$row.Niveau) }
             $dateText = ''
@@ -2626,9 +2876,11 @@ function New-PlaniProdHtml {
         $PilotRows,
         $Resumes,
         [string]$LogoDataUri = '',
-        [string]$EchangeLogoDataUri = ''
+        [string]$EchangeLogoDataUri = '',
+        [string]$PlansDir = ''
     )
 
+    $script:PlaniCommandesAffichees.Clear()
     $logoHtml = ''
     $faviconHtml = ''
     if (-not [string]::IsNullOrWhiteSpace($LogoDataUri)) {
@@ -2650,7 +2902,14 @@ function New-PlaniProdHtml {
     } })
     $active = 'PILOT'
     $liaisonJson = ConvertTo-PlaniLiaisonJson $LiaisonItems
-    $suiviJson = ConvertTo-PlaniResumeJson $Resumes
+    $planFiles = @()
+    $planScan = $false
+    if (-not [string]::IsNullOrWhiteSpace($PlansDir) -and (Test-Path -LiteralPath $PlansDir -PathType Container)) {
+        $planFiles = Get-PlaniPlanFileNames -PlansDir $PlansDir
+        $planScan = $true
+    }
+    $suiviJson = ConvertTo-PlaniResumeJson -Index $Resumes -PlanFiles $planFiles -PlanScan $planScan
+    $plansConfigJson = '{"dossier":' + (ConvertTo-PlaniJsonText $PlansDir) + ',"extension":".tif","scan":' + $(if ($planScan) { 'true' } else { 'false' }) + '}'
 
     $tabs = New-Object System.Text.StringBuilder
     $panels = New-Object System.Text.StringBuilder
@@ -2735,6 +2994,12 @@ td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
 .fiche p { margin: 0; min-width: 120px; font-size: 14px; }
 .fiche span { display: block; color: #5c6b73; font-size: 11px; margin-bottom: 2px; }
 .rapport h3 { margin: 0 0 8px; font-size: 15px; }
+.colonnes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.col-milieu, .col-droite { border-left: 1px solid #e4dccb; padding-left: 14px; }
+.col-droite { min-height: 60px; }
+.rapport table.plans { width: auto; min-width: 60%; }
+.rapport table.plans td { color: #1c2830; white-space: nowrap; }
+.plan-fichiers a { display: block; }
 .rapport table { width: 100%; margin: 0; }
 .rapport th { position: static; }
 .rapport td { cursor: default; white-space: normal; }
@@ -2744,6 +3009,8 @@ td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
 .suivi { margin: 0 0 12px; border: 1px solid #1f4e5f; background: #f7f4ee; padding: 8px 12px; }
 .suivi p { margin: 0; font-size: 13px; line-height: 1.45; }
 .suivi a { color: #1f4e5f; }
+.suivi h3 { margin: 8px 0 4px; font-size: 13px; }
+.suivi table.plans { margin: 2px 0 0; }
 .rapport table.liaison { margin-top: 14px; }
 .rapport table.liaison td { color: #1c2830; }
 .rapport table.liaison td.niveau { width: 4%; text-align: center; }
@@ -2796,6 +3063,7 @@ $($tabs.ToString())
 $($panels.ToString())
 <script type="application/json" id="liaison-data">$liaisonJson</script>
 <script type="application/json" id="suivi-data">$suiviJson</script>
+<script type="application/json" id="plans-config">$plansConfigJson</script>
 <script>
 (function () {
   var tabs = document.querySelectorAll('[role="tab"]');
@@ -2996,6 +3264,11 @@ $($panels.ToString())
   if (liaisonNode) {
     try { liaisons = JSON.parse(liaisonNode.textContent || '{}'); } catch (ignoreLiaison) {}
   }
+  var planConfig = { dossier: '', extension: '.tif' };
+  var planConfigNode = document.getElementById('plans-config');
+  if (planConfigNode) {
+    try { planConfig = JSON.parse(planConfigNode.textContent || '{}'); } catch (ignorePlanConfig) {}
+  }
   var suivis = {};
   var suiviNode = document.getElementById('suivi-data');
   if (suiviNode) {
@@ -3008,7 +3281,90 @@ $($panels.ToString())
     if (text.length > 2 && text.slice(-2).toUpperCase() === 'SA') text = text.slice(0, -2).replace(/\s+$/g, '');
     return text.toUpperCase();
   }
-  function ajouterLiaisons(zone, row) {
+  function colonnes(parent) {
+    var grille = document.createElement('div');
+    grille.className = 'colonnes';
+    var noms = ['gauche', 'milieu', 'droite'];
+    var cols = {};
+    for (var i = 0; i < noms.length; i++) {
+      var col = document.createElement('div');
+      col.className = 'col col-' + noms[i];
+      grille.appendChild(col);
+      cols[noms[i]] = col;
+    }
+    parent.appendChild(grille);
+    return cols;
+  }
+  function hrefPlan(fichier) {
+    return hrefFichier(String(planConfig.dossier).replace(/[\\\/]+$/, '') + '\\' + fichier);
+  }
+  function lienPlan(plan, fichiers) {
+    var nom = String(plan || '').replace(/^\s+|\s+$/g, '');
+    if (!nom || !planConfig.dossier) return document.createTextNode(nom);
+    var liste = fichiers || [];
+    if (!liste.length) {
+      if (planConfig.scan) {
+        var absent = document.createElement('span');
+        absent.textContent = nom;
+        absent.title = 'Aucun fichier commençant par ce n° de plan dans le dossier des plans (au moment de la mise à jour).';
+        return absent;
+      }
+      liste = [nom.replace(/[\\\/:*?"<>|]/g, '_') + (planConfig.extension || '.tif')];
+    }
+    var boite = document.createElement('span');
+    boite.className = 'plan-fichiers';
+    for (var i = 0; i < liste.length; i++) {
+      var cible = hrefPlan(liste[i]);
+      if (!cible) continue;
+      var lien = document.createElement('a');
+      lien.textContent = liste[i];
+      lien.href = cible;
+      lien.target = '_blank';
+      lien.title = 'Ouvrir ' + liste[i] + ' (plan ' + nom + ')';
+      boite.appendChild(lien);
+    }
+    if (!boite.children.length) return document.createTextNode(nom);
+    return boite;
+  }
+  function ajouterPlansCommande(col, brut, info) {
+    var plans = (info && info.plans) ? info.plans : [];
+    lienSuivi(col, 'Path BE', info ? info.pathCommande : '');
+    lienSuivi(col, 'Path méthodes', info ? info.pathMethode : '');
+    var titrePlans = document.createElement('h3');
+    titrePlans.textContent = 'Plans (FT / N° plan)';
+    col.appendChild(titrePlans);
+    if (!plans.length) {
+      var aucun = document.createElement('p');
+      aucun.className = 'vide';
+      aucun.textContent = 'Aucun plan pour ' + brut + '.';
+      col.appendChild(aucun);
+      return;
+    }
+    var table = document.createElement('table');
+    table.className = 'plans';
+    var head = document.createElement('thead');
+    var headRow = document.createElement('tr');
+    ['FT', 'Plan'].forEach(function (label) {
+      var th = document.createElement('th');
+      th.textContent = label;
+      headRow.appendChild(th);
+    });
+    head.appendChild(headRow);
+    table.appendChild(head);
+    var body = document.createElement('tbody');
+    for (var p = 0; p < plans.length; p++) {
+      var tr = document.createElement('tr');
+      var ftCell = document.createElement('td');
+      ftCell.textContent = plans[p].ft || '';
+      var planCell = document.createElement('td');
+      planCell.appendChild(lienPlan(plans[p].plan, plans[p].fichiers));
+      tr.appendChild(ftCell);
+      tr.appendChild(planCell);
+      body.appendChild(tr);
+    }
+    table.appendChild(body);
+    col.appendChild(table);
+  }  function ajouterLiaisons(zone, row) {
     if (!row || !row.children || row.children.length < 3) return;
     var numero = texte(row.children[2]);
     if (!numero) return;
@@ -3131,13 +3487,13 @@ $($panels.ToString())
         cadre.appendChild(manque);
         continue;
       }
-      ligneSuivi(cadre, 'Numéro de commande', info.numero);
-      ligneSuivi(cadre, 'Affaire', info.affaire);
-      ligneSuivi(cadre, 'Client', info.client);
-      ligneSuivi(cadre, 'VP', info.vp);
-      ligneSuivi(cadre, 'Modèle', info.modele);
-      lienSuivi(cadre, 'Path BE', info.pathCommande);
-      lienSuivi(cadre, 'Path méthodes', info.pathMethode);
+      var cols = colonnes(cadre);
+      ligneSuivi(cols.gauche, 'Numéro de commande', info.numero);
+      ligneSuivi(cols.gauche, 'VP', info.vp);
+      ligneSuivi(cols.gauche, 'RMV', row.getAttribute('data-rmv'));
+      ligneSuivi(cols.gauche, 'Affaire', info.affaire);
+      ligneSuivi(cols.gauche, 'Client', info.client);
+      ligneSuivi(cols.gauche, 'Modèle', info.modele);
       var vans = info.vans || [];
       var liste = [];
       for (var v = 0; v < vans.length; v++) {
@@ -3145,7 +3501,8 @@ $($panels.ToString())
       }
       var titre = document.createElement('p');
       titre.textContent = vans.length + ' VAN : ' + liste.join(', ');
-      cadre.appendChild(titre);
+      cols.gauche.appendChild(titre);
+      ajouterPlansCommande(cols.milieu, brut, info);
     }
     if (count) zone.appendChild(cadre);
   }
@@ -3161,15 +3518,10 @@ $($panels.ToString())
     vider(zone);
     var box = document.createElement('div');
     box.className = 'fiche';
-    champ(box, 'VAN', texte(row.children[0]));
-    champ(box, 'Commande', texte(row.children[2]));
-    champ(box, 'Marché', texte(row.children[1]));
-    champ(box, 'Modèle', texte(row.children[3]));
     champ(box, 'Suiveur de marché', row.getAttribute('data-suiveur'));
     champ(box, 'RA BE', row.getAttribute('data-rabe'));
     champ(box, 'Assistant BE', row.getAttribute('data-assistant'));
     champ(box, 'RM Elec', row.getAttribute('data-rmelec'));
-    champ(box, 'RMV', row.getAttribute('data-rmv'));
     zone.appendChild(box);
     if (index < 4) ajouterSuivi(zone, row);
     var data = rapports[cell.getAttribute('data-rapport')];
@@ -4419,10 +4771,29 @@ function Invoke-PlaniMaj {
             Write-PlaniLog -Text 'Logo liaison intégré à la page.' -ColorName 'Green'
         }
         Write-PlaniLog -Text 'Ecriture du HTML...'
-        $html = New-PlaniProdHtml -CommandeParVp $commandeParVp -SuiveurParCommande $suiveurParCommande -Modeles $modeles -Lignes $lignes -Day $day -OpenCommandes $openCommandes -LiaisonItems $liaison.Items -PilotRows $pilotRows -Resumes $resumes -LogoDataUri $logoDataUri -EchangeLogoDataUri $echangeLogoUri
+        $html = New-PlaniProdHtml -CommandeParVp $commandeParVp -SuiveurParCommande $suiveurParCommande -Modeles $modeles -Lignes $lignes -Day $day -OpenCommandes $openCommandes -LiaisonItems $liaison.Items -PilotRows $pilotRows -Resumes $resumes -LogoDataUri $logoDataUri -EchangeLogoDataUri $echangeLogoUri -PlansDir (Resolve-PlaniPlansDir -Config $config -NonoRoot $nonoRoot)
         $utf8 = New-Object System.Text.UTF8Encoding $true
         [System.IO.File]::WriteAllText($outputFile, $html, $utf8)
         Write-PlaniLog -Text ('Plani_prod.html ecrit : ' + $outputFile) -ColorName 'Green'
+        $demandeDir = Resolve-PlaniDemandePlansDir -Config $config -NonoRoot $nonoRoot
+        if ([string]::IsNullOrWhiteSpace($demandeDir)) {
+            Write-PlaniLog -Text 'Demande de plans : DemandePlansDir non indique, fichier non ecrit.' -ColorName 'Gold'
+        }
+        else {
+            try {
+                $allPlans = Get-PlaniPlanNumbers -Index $resumes -Commandes $script:PlaniCommandesAffichees
+                $demandeFile = Write-PlaniDemandePlans -Dir $demandeDir -Plans $allPlans -Now (Get-Date)
+                if ([string]::IsNullOrWhiteSpace($demandeFile)) {
+                    Write-PlaniLog -Text 'Demande de plans : aucun plan pour les commandes affichees, fichier non ecrit.' -ColorName 'Gold'
+                }
+                else {
+                    Write-PlaniLog -Text ('Demande de plans ecrite (' + $allPlans.Count + ' plan(s) pour ' + $script:PlaniCommandesAffichees.Count + ' commande(s) affichee(s)) : ' + $demandeFile) -ColorName 'Green'
+                }
+            }
+            catch {
+                Write-PlaniLog -Text ('Demande de plans non ecrite : ' + $_.Exception.Message) -ColorName 'Gold'
+            }
+        }
         Write-PlaniLog -Text 'Termine.' -ColorName 'Green'
         Write-PlaniDuree -Stopwatch $stopwatch
     }

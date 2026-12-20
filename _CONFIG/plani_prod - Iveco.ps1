@@ -7,10 +7,16 @@
 # Dossier poste Iveco a remplacer si les classeurs ne sont pas ceux de test.
 # LiaisonPath : classeur des points Q & A. Colonne B = commande, I = probleme, R = solution.
 
+# PlansDir : dossier des plans. Dans Plani_prod, chaque n° de plan du cadre Suivi est un lien qui ouvre <PlansDir>\<n° de plan>.tif. Vide : pas de lien.
+
+# DemandePlansDir : a chaque generation de Plani_prod, un fichier texte <aaaa-mm-jj_hh-mm-ss>.txt (un n° de plan par ligne, seulement les plans des commandes affichees dans la page) y est ecrit. Vide : pas de fichier.
+
 $Config = @{
     OutputPath = 'X:\PUBLIC\FAB\AIDE_BUS\ZZZ PREPA DU W\Plani_prod.html'
     TractionDir = 'X:\PUBLIC\FAB\MEC_ANNY'
     PlaniProdDir = 'X:\PUBLIC\FAB\AIDE_BUS\ZZZ PREPA DU W\Plani_prod'
+    PlansDir = 'X:\PUBLIC\FAB\AIDE_BUS\ZZZ PREPA DU W\Plani_prod\_PLANS'
+    DemandePlansDir = ''
                 LiaisonPath = 'https://ivecogroup.sharepoint.com/sites/TableaudeliaisonEPMBEHS2/Shared Documents/EPM_BE/Tableau de liaison EPM & BE HS.xlsm'
 }
  

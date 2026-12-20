@@ -87,6 +87,19 @@ if ($flfText -like '*--- Commentaires ---*' -or $flfText -like '*--- CT ---*' -o
     throw 'FLF similarity report should not include Commentaires/CT/OPT sections'
 }
 
+if ($text -notlike '*Résumé des comparaisons*' -or $text -notmatch '(?m)^TABLEH\t.*Rang.*Commande.*Commentaires.*CT.*OPT.*Facteur') {
+    throw 'OPT-CT similarity report should start with a summary table'
+}
+if ($text.IndexOf('Résumé des comparaisons') -gt $text.IndexOf('=== 1.')) {
+    throw 'Summary table should come before the detailed comparisons'
+}
+if (@([regex]::Matches($text, '(?m)^TABLE\t\d+\s+\|')).Count -ne $results.Count) {
+    throw 'Summary table should have one row per compared commande'
+}
+if ($flfText -notmatch '(?m)^TABLEH\t.*FLF en plus/moins.*Quantités.*Facteur') {
+    throw 'FLF similarity report should have its summary table'
+}
+Write-Host $text.Substring(0, [Math]::Min($text.Length, 1500))
 $emptyText = Format-CommandeSimilarityResultText -Commande $source -Results @()
 if ($emptyText -notlike '*aucune autre commande*') {
     throw 'Empty similarity report should mention no other commande'
