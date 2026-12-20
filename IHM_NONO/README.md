@@ -34,5 +34,5 @@ Si AutoHotkey n'est pas installé, Mes_AHK affiche un message d'avertissement.
 
 ## Version
 
-Le titre de la fenêtre lit le dernier numéro de `Nono_bleu\Versions.txt` (ex. `IHM-NONO -V07`).
+Le titre de la fenêtre lit le plus grand numéro de `Nono_bleu\Versions.txt` (fichier écrit de la version la plus récente à la plus ancienne : la dernière modification est en première ligne) (ex. `IHM-NONO -V07`).
 Ajouter une ligne `Vxx - description` en bas du fichier pour tracer une évolution.

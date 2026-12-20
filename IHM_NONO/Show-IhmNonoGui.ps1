@@ -173,10 +173,16 @@ function Get-IhmNonoVersionLabel {
         return 'V00'
     }
 
+    # Versions.txt est écrit de la plus récente à la plus ancienne : on retient le plus grand numéro, quel que soit l'ordre.
     $lastMatch = $null
+    $lastNumber = -1
     foreach ($line in @(Get-Content -LiteralPath $versionsPath -Encoding UTF8)) {
-        if ($line -match '^(V\d+)\b') {
-            $lastMatch = $Matches[1]
+        if ($line -match '^(V(\d+))\b') {
+            $number = [int]$Matches[2]
+            if ($number -gt $lastNumber) {
+                $lastNumber = $number
+                $lastMatch = $Matches[1]
+            }
         }
     }
 
