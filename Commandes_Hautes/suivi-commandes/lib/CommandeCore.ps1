@@ -1675,6 +1675,101 @@ function Update-CommandePilotageFields {
     Write-CommandeRamasseLog -Text ("Entrée EL : {0} commande(s) renseignée(s)" -f $entreeCount) -ForegroundColor DarkCyan -Messages $Messages
 }
 
+function Test-CommandeEntreeElDate {
+    # Vrai seulement si l'Entrée EL est une date dd/MM/yyyy (celle produite par ConvertTo-CommandePilotageDate).
+    param([AllowNull()][string]$Value)
+
+    $text = ([string]$Value).Trim()
+    if ($text -notmatch '^\d{2}/\d{2}/\d{4}$') { return $false }
+    $parsed = [datetime]::MinValue
+    return [datetime]::TryParseExact($text, 'dd/MM/yyyy', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$parsed)
+}
+
+function Add-CommandePilotageComplements {
+    # Commande du pilotage avec une date d'Entrée EL, mais absente de la base :
+    # mêmes champs que l'ajout des dossiers méthodes et des commandes CID (ExportClient.csv).
+    param(
+        $Commandes,
+        $Map,
+        [string]$ExportClientPath,
+        $ModeleMap,
+        $Warnings,
+        $Messages
+    )
+
+    if ($null -eq $Map -or -not ($Map -is [System.Collections.IDictionary]) -or $null -eq $Commandes) { return }
+    $known = @{}
+    foreach ($commande in $Commandes) {
+        if ($null -eq $commande) { continue }
+        $key = ConvertTo-CommandePilotageKey ([string]$commande.NumeroCommande)
+        if (-not [string]::IsNullOrWhiteSpace($key)) { $known[$key] = $true }
+    }
+    $missing = New-Object System.Collections.Generic.List[string]
+    foreach ($pilotageKey in @($Map.Keys)) {
+        $hit = $Map[$pilotageKey]
+        if ($null -eq $hit -or -not (Test-CommandeEntreeElDate ([string]$hit.EntreeEl))) { continue }
+        if ($known.ContainsKey([string]$pilotageKey)) { continue }
+        [void]$missing.Add([string]$pilotageKey)
+    }
+    if ($missing.Count -eq 0) {
+        Write-CommandeRamasseLog -Text 'Pilotage : toutes les commandes avec une date d''Entrée EL sont déjà en base.' -ForegroundColor DarkCyan -Messages $Messages
+        return
+    }
+    if ([string]::IsNullOrWhiteSpace($ExportClientPath) -or -not (Test-Path -LiteralPath $ExportClientPath -PathType Leaf)) {
+        $warning = if ([string]::IsNullOrWhiteSpace($ExportClientPath)) {
+            "Export clients non indiqué : {0} commande(s) du pilotage avec Entrée EL absentes de la base." -f $missing.Count
+        }
+        else {
+            "Export clients introuvable : $ExportClientPath ({0} commande(s) du pilotage avec Entrée EL absentes de la base)." -f $missing.Count
+        }
+        if ($null -ne $Warnings) { [void]$Warnings.Add($warning) }
+        Write-CommandeRamasseLog -Text "AVERTISSEMENT : $warning" -ForegroundColor DarkYellow -Messages $Messages
+        return
+    }
+    $clientMap = Import-CommandeExportClientMap -Path $ExportClientPath -Warnings $Warnings -Messages $Messages
+    $added = 0
+    $withoutCsv = 0
+    foreach ($pilotageKey in @($missing)) {
+        if (-not $clientMap.ContainsKey($pilotageKey)) {
+            $withoutCsv++
+            $warning = "Commande pilotage absente du CSV clients : $pilotageKey"
+            if ($null -ne $Warnings) { [void]$Warnings.Add($warning) }
+            Write-CommandeRamasseLog -Text "AVERTISSEMENT : $warning" -ForegroundColor DarkYellow -Messages $Messages
+            continue
+        }
+        $source = $clientMap[$pilotageKey]
+        $hit = $Map[$pilotageKey]
+        $vans = @($source.VANs.ToArray())
+        $modele = Resolve-CommandeModele -PartNbr ([string]$source.PartNbr) -ModeleMap $ModeleMap
+        [void]$Commandes.Add([PSCustomObject]@{
+            NumeroCommande = $pilotageKey
+            AffaireDossier = ''
+            PathCommande   = ''
+            PathMethode    = ''
+            Plans          = @()
+            SuiveurMarche  = [string]$hit.Suiveur
+            RaBe           = [string]$hit.RaBe
+            AssistantBe    = [string]$hit.Assistant
+            EntreeEl       = [string]$hit.EntreeEl
+            RmElec         = ''
+            Rmv            = ''
+            SemainePassage = ''
+            Traité         = 'NON'
+            Client         = [string]$source.Client
+            PartNbr        = [string]$source.PartNbr
+            Modele         = $modele
+            VANs           = $vans
+            Commentaires   = @()
+            CTs            = @()
+            OPTs           = @()
+            Composants     = @()
+        })
+        $added++
+        Write-CommandeRamasseLog -Text ("Ajout pilotage : {0} ({1} VAN, client {2}, Entrée EL {3})" -f $pilotageKey, @($vans).Count, $source.Client, $hit.EntreeEl) -ForegroundColor DarkGreen -Messages $Messages
+    }
+    Write-CommandeRamasseLog -Text ("Pilotage : {0} commande(s) avec Entrée EL hors base, {1} ajoutée(s) depuis ExportClient.csv, {2} absentes du CSV." -f $missing.Count, $added, $withoutCsv) -ForegroundColor DarkCyan -Messages $Messages
+}
+
 function Get-CommandeSuiveurMap {
     param(
         [string]$PilotagePath,
@@ -3078,6 +3173,7 @@ function Build-CommandeDatabase {
     try {
         $pilotageMap = Get-CommandeSuiveurMap -PilotagePath $PilotagePath -Warnings $warnings -Messages $messages
         Update-CommandePilotageFields -Commandes $commandes -Map $pilotageMap -Messages $messages
+        Add-CommandePilotageComplements -Commandes $commandes -Map $pilotageMap -ExportClientPath $ExportClientPath -ModeleMap $modeleMap -Warnings $warnings -Messages $messages
     }
     catch {
         $warning = "Pilotage non applique (ligne $($_.InvocationInfo.ScriptLineNumber)) : $($_.Exception.Message)"

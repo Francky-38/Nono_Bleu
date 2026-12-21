@@ -3044,10 +3044,10 @@ body.noel h1 .sapin.allume { filter: drop-shadow(0 0 3px #ffe08a) drop-shadow(0 
 body.noel h1 .sapin .lumiere { position: absolute; width: 3px; height: 3px; border-radius: 50%; pointer-events: none; box-shadow: 0 0 4px 1px currentColor; animation: sapin-scintille 0.85s ease-in-out infinite alternate; }
 @keyframes sapin-scintille { from { opacity: 0.25; transform: scale(0.65); } to { opacity: 1; transform: scale(1.2); } }
 body.noel h1 .pere-noel { position: relative; display: inline-block; margin-left: 0.35em; line-height: 1; cursor: pointer; }
-body.noel h1 .pere-noel .chance { position: absolute; left: 50%; top: 38%; font-size: 0.95em; line-height: 1; pointer-events: none; animation: chance-pop 1.7s ease forwards; }
-@keyframes chance-pop { 0% { opacity: 0; transform: translate(-50%, -30%) scale(0.35); } 16% { opacity: 1; transform: translate(-50%, -62%) scale(1.18); } 30% { opacity: 1; transform: translate(-50%, -48%) scale(1); } 68% { opacity: 1; transform: translate(-50%, -48%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -48%) scale(0.9); } }
-@media (prefers-reduced-motion: reduce) { body.noel h1 .sapin .lumiere { animation: none; opacity: 0.9; } body.noel h1 .pere-noel .chance { animation: chance-fixe 1s ease forwards; } }
-@keyframes chance-fixe { 0% { opacity: 0; transform: translate(-50%, -48%) scale(1); } 15% { opacity: 1; transform: translate(-50%, -48%) scale(1); } 70% { opacity: 1; transform: translate(-50%, -48%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -48%) scale(1); } }
+.larme-scene { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 80; }
+.larme { position: absolute; width: 5px; height: 7px; pointer-events: none; animation: larme-tombe 1.8s cubic-bezier(0.32, 0.02, 0.68, 0.28) forwards; }
+@keyframes larme-tombe { 0% { opacity: 0; transform: translateY(0) scale(0.7); } 5% { opacity: 0.95; transform: translateY(0) scale(1); } 100% { opacity: 0.95; transform: translateY(var(--chute)); } }
+@media (prefers-reduced-motion: reduce) { body.noel h1 .sapin .lumiere { animation: none; opacity: 0.9; } .larme { animation-duration: 0.7s; } }
 </style>
 </head>
 <body>
@@ -3777,17 +3777,31 @@ $($panels.ToString())
     pere.appendChild(document.createTextNode('\uD83C\uDF85'));
     pere.addEventListener('click', function (ev) {
       if (ev.stopPropagation) ev.stopPropagation();
-      var deja = pere.querySelector('.chance');
-      if (deja && deja.parentNode) deja.parentNode.removeChild(deja);
-      var main = document.createElement('span');
-      main.className = 'chance';
-      main.appendChild(document.createTextNode('\uD83E\uDD1E'));
-      pere.appendChild(main);
+      var rect = pere.getBoundingClientRect();
+      var largeur = 5;
+      var x = rect.left + rect.width * 0.617 - largeur / 2;
+      var y = rect.top + rect.height * 0.50;
+      var chute = Math.max(0, window.innerHeight - y - 1);
+      var scene = document.createElement('div');
+      scene.className = 'larme-scene';
+      var goutte = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      goutte.setAttribute('class', 'larme');
+      goutte.setAttribute('viewBox', '0 0 8 12');
+      goutte.setAttribute('aria-hidden', 'true');
+      goutte.style.left = x + 'px';
+      goutte.style.top = y + 'px';
+      goutte.style.setProperty('--chute', chute + 'px');
+      var forme = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      forme.setAttribute('d', 'M4 0.3C4 0.3 0.5 5.2 0.5 7.6a3.5 3.5 0 1 0 7 0C7.5 5.2 4 0.3 4 0.3z');
+      forme.setAttribute('fill', '#7eb6d4');
+      goutte.appendChild(forme);
+      scene.appendChild(goutte);
+      document.body.appendChild(scene);
       var retirer = function () {
-        if (main.parentNode) main.parentNode.removeChild(main);
+        if (scene.parentNode) scene.parentNode.removeChild(scene);
       };
-      main.addEventListener('animationend', retirer);
-      setTimeout(retirer, 1900);
+      goutte.addEventListener('animationend', retirer);
+      setTimeout(retirer, 2200);
     });
     titre.appendChild(pere);
   }
