@@ -1,3 +1,4 @@
+V377 - Drainer Commandes : ExportClient.csv lu avec tabulation ou point-virgule (le fichier réel est tabulé ; le point-virgule seul ignorait toutes les lignes)
 V376 - Drainer Commandes : les commandes du pilotage qui ont une date d'Entrée EL et qui ne sont pas en base sont ajoutées depuis ExportClient.csv ; Plani_prod : larme du Père Noël rétablie, illumination du sapin conservée
 V375 - Versions.txt ecrit de la plus recente a la plus ancienne (derniere modification en premiere ligne) ; le titre de l'IHM lit le plus grand numero
 V374 - Plani_prod : le fichier Demande de plans ne contient que les plans des commandes affichees dans la page (onglet Pilot et onglets de lignes), plus tous ceux de la base

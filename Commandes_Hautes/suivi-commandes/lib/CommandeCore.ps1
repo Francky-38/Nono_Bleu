@@ -2622,12 +2622,27 @@ function Import-CommandeExportClientMap {
         return $map
     }
 
+    # Le fichier réel est tabulé ; d'anciens exports utilisent le point-virgule.
+    # Tabulation dès qu'une ligne en contient et donne au moins 8 colonnes, sinon ';'.
+    $separator = ';'
+    foreach ($probe in $lines) {
+        if ([string]::IsNullOrWhiteSpace($probe)) { continue }
+        if ($probe.Contains([char]9) -and $probe.Split([char]9).Count -ge 8) {
+            $separator = "`t"
+            break
+        }
+        if ($probe.Split(';').Count -ge 8) {
+            $separator = ';'
+            break
+        }
+    }
+
     $headerSkipped = $false
     foreach ($line in $lines) {
         if ([string]::IsNullOrWhiteSpace($line)) {
             continue
         }
-        $parts = $line.Split(';')
+        $parts = if ($separator -eq "`t") { $line.Split([char]9) } else { $line.Split(';') }
         if ($parts.Count -lt 8) {
             continue
         }
