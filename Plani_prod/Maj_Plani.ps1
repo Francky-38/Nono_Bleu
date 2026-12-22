@@ -3330,9 +3330,6 @@ $($panels.ToString())
     var plans = (info && info.plans) ? info.plans : [];
     lienSuivi(col, 'Path BE', info ? info.pathCommande : '');
     lienSuivi(col, 'Path méthodes', info ? info.pathMethode : '');
-    var titrePlans = document.createElement('h3');
-    titrePlans.textContent = 'Plans (FT / N° plan)';
-    col.appendChild(titrePlans);
     if (!plans.length) {
       var aucun = document.createElement('p');
       aucun.className = 'vide';
@@ -3342,15 +3339,6 @@ $($panels.ToString())
     }
     var table = document.createElement('table');
     table.className = 'plans';
-    var head = document.createElement('thead');
-    var headRow = document.createElement('tr');
-    ['FT', 'Plan'].forEach(function (label) {
-      var th = document.createElement('th');
-      th.textContent = label;
-      headRow.appendChild(th);
-    });
-    head.appendChild(headRow);
-    table.appendChild(head);
     var body = document.createElement('tbody');
     for (var p = 0; p < plans.length; p++) {
       var tr = document.createElement('tr');
