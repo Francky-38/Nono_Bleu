@@ -1,10 +1,10 @@
-﻿# Configuration suivi-commandes — profil Maison (_nono_bleu)
+﻿# Configuration suivi-commandes — profil Iveco (_nono_bleu)
 # Emplacement : Nono_bleu\_CONFIG (copier vers _nono_bleu.ps1 pour activer)
-# Chemins : voir commandes.ps1
+# Chemins workplace : voir commandes - Iveco.ps1 (à copier vers commandes.ps1)
 
 $Config = @{
-    CompareCommande1     = '202600466SA'
-    CompareCommande2     = '202600463SA'
+    CompareCommande1     = ''
+    CompareCommande2     = ''
     SimilarityCount      = 5
     SearchQuery          = ''
     SimilarityCommande   = ''

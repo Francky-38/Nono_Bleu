@@ -16,7 +16,7 @@ $Config = @{
     TractionDir = 'X:\PUBLIC\FAB\MEC_ANNY'
     PlaniProdDir = 'X:\PUBLIC\FAB\AIDE_BUS\ZZZ PREPA DU W\Plani_prod'
     PlansDir = 'X:\PUBLIC\FAB\AIDE_BUS\ZZZ PREPA DU W\Plani_prod\_PLANS'
-    DemandePlansDir = ''
+    DemandePlansDir = 'C:\Users\F88109A\OneDrive - Iveco Group\Documents\Dev\Demande de plans'
                 LiaisonPath = 'https://ivecogroup.sharepoint.com/sites/TableaudeliaisonEPMBEHS2/Shared Documents/EPM_BE/Tableau de liaison EPM & BE HS.xlsm'
 }
  

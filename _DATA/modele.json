@@ -30,6 +30,17 @@
     { "Vcb": "RBZA8002", "Modele": "GX437 FULL ELEC 18M 4D" },
     { "Vcb": "RBIA8001", "Modele": "GX437 FULL ELEC 18M 3D" },
     { "Vcb": "RBIA8002", "Modele": "GX437 FULL ELEC 18M 4D" },
+	{ "Vcb": "RCE2Z003", "Modele": "HZ 12M 2 Ptes SIEMENS" },
+	{ "Vcb": "RCE2Z004", "Modele": "HZ 12M 3 Ptes SIEMENS" },
+	{ "Vcb": "RCE8Z003", "Modele": "HZ 18M FULL ELEC 3 Ptes" },
+	{ "Vcb": "RCE8Z004", "Modele": "HZ 18M FULL ELEC 4 Ptes" },
+	{ "Vcb": "RCEZ0001", "Modele": "HZ 10M FULL ELEC 10,6M" },
+	{ "Vcb": "RCEZ2001", "Modele": "HZ 12M 2 Ptes ADAS" },
+	{ "Vcb": "RCEZ2003", "Modele": "HZ 12M 3 Ptes ADAS" },
+	{ "Vcb": "RCEZ2004", "Modele": "HZ 12M 3 Ptes FPT" },
+	{ "Vcb": "RCEZ8001", "Modele": "HZ 18M FULL ELEC 3 Ptes" },
+	{ "Vcb": "RCEZ8002", "Modele": "HZ 18M FULL ELEC 4 Ptes" },
+	{ "Vcb": "RCEZ9001", "Modele": "HZ 10M FULL ELEC 9,4M" },
     { "Vcb": "RHY2I003", "Modele": "H2 HYDROGENE 12M 3 Portes" }
   ]
 }

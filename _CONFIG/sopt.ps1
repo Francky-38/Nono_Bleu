@@ -9,7 +9,7 @@ $Config = @{
     SoptRootPath          = 'https://ifrann01wbcp02v/Fichier/SOPT'
     # Source cochee a l'ouverture : Csv (fichier) ou Folder (dossier / URL)
     SoptSource            = 'Csv'
-    SoptCsvPath           = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données sur serveur X\ICT\Event Extraction\ExportSOPT.csv'
+    SoptCsvPath           = 'X:\PUBLIC\ICT\Event Extraction\ExportSOPT.csv'
     ReferenceRegexPattern = '[THRS]?\d{5,10}'
     ExtractXmlData        = 'SOPT'
     ExtractXmlDataPath    = (Join-Path $ProjectsRoot '_DATA\SOPT')
