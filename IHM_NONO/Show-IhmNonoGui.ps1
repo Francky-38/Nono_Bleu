@@ -455,6 +455,22 @@ function Get-IhmPlanificateurConfig {
     return $null
 }
 
+function Start-IhmLunette {
+    # Lance Lunette (ou ramene sa fenetre si deja ouverte). Elle se ferme avec IHM_NONO (-ParentPid).
+    $lunetteScript = Join-Path $script:NonoRoot 'Lunette\Show-LunetteGui.ps1'
+    if (-not (Test-Path -LiteralPath $lunetteScript -PathType Leaf)) {
+        [System.Windows.Forms.MessageBox]::Show(('Lunette introuvable :' + [Environment]::NewLine + $lunetteScript), 'IHM_NONO', 'OK', 'Warning') | Out-Null
+        return
+    }
+    try {
+        $argumentString = '-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "{0}" -ParentPid {1}' -f $lunetteScript, $PID
+        Start-Process -FilePath 'powershell.exe' -WorkingDirectory (Split-Path -Parent $lunetteScript) -WindowStyle Hidden -ArgumentList $argumentString | Out-Null
+    }
+    catch {
+        [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'IHM_NONO', 'OK', 'Error') | Out-Null
+    }
+}
+
 function Start-IhmPlanificateur {
     # Lance le Planificateur (ou ramene sa fenetre si deja ouvert). Il se ferme avec IHM_NONO (-ParentPid).
     param([switch]$Minimized)
@@ -980,7 +996,30 @@ while ($i -lt $entries.Count) {
 
     $toolWidth = 268
     $planifLogoPath = Join-Path $PSScriptRoot 'IconPlanif.png'
+    $lunetteLogoPath = Join-Path $script:NonoRoot 'Lunette\lunette-fond-transparent.png'
+    if (-not (Test-Path -LiteralPath $lunetteLogoPath -PathType Leaf)) {
+        $lunetteLogoPath = Join-Path $script:NonoRoot 'Lunette\lunette.png'
+    }
     $planifLogo = $null
+    $lunetteLogo = $null
+    $logoGap = 6
+    $logosWidth = 0
+    if ([string]$entry.Title -eq 'Configuration profils' -and (Test-Path -LiteralPath $lunetteLogoPath -PathType Leaf)) {
+        # Logo entre le bouton et le Planificateur, meme hauteur que le logo Planificateur (30 px).
+        $loadedLunette = [System.Drawing.Image]::FromFile($lunetteLogoPath)
+        $lunetteBitmap = New-Object System.Drawing.Bitmap($loadedLunette)
+        $lunetteWidth = [int][Math]::Round(30 * $loadedLunette.Width / $loadedLunette.Height)
+        $loadedLunette.Dispose()
+        $lunetteLogo = New-Object System.Windows.Forms.PictureBox
+        $lunetteLogo.Size = New-Object System.Drawing.Size($lunetteWidth, 30)
+        $lunetteLogo.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
+        $lunetteLogo.BackColor = $form.BackColor
+        $lunetteLogo.Image = $lunetteBitmap
+        $lunetteLogo.Cursor = [System.Windows.Forms.Cursors]::Hand
+        $toolTip.SetToolTip($lunetteLogo, ('Lunette : rappel des lunettes (clic : ouvrir la fen' + [char]234 + 'tre)'))
+        $lunetteLogo.Add_Click({ Start-IhmLunette })
+        $logosWidth += $logoGap + $lunetteWidth
+    }
     if ([string]$entry.Title -eq 'Configuration profils' -and (Test-Path -LiteralPath $planifLogoPath -PathType Leaf)) {
         # Logo a droite du bouton, de meme hauteur (30 px), largeur selon les proportions de l'image.
         $loadedPlanif = [System.Drawing.Image]::FromFile($planifLogoPath)
@@ -992,16 +1031,25 @@ while ($i -lt $entries.Count) {
         $planifLogo.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
         $planifLogo.BackColor = $form.BackColor
         $planifLogo.Image = $planifBitmap
-        $toolWidth = 268 - 6 - $logoWidth
-        $planifLogo.Location = New-Object System.Drawing.Point((2 + $toolWidth + 6), $y)
         $planifLogo.Cursor = [System.Windows.Forms.Cursors]::Hand
         $toolTip.SetToolTip($planifLogo, ('Planificateur : lancements planifi' + [char]233 + 's (clic : ouvrir la fen' + [char]234 + 'tre)'))
         $planifLogo.Add_Click({ Start-IhmPlanificateur })
+        $logosWidth += $logoGap + $logoWidth
     }
+    if ($logosWidth -gt 0) { $toolWidth = 268 - $logosWidth }
 
     $button = New-IhmNonoToolButton -Entry $entry -X 2 -Y $y -Width $toolWidth
     [void]$panel.Controls.Add($button)
-    if ($null -ne $planifLogo) { [void]$panel.Controls.Add($planifLogo) }
+    $logoX = 2 + $toolWidth + $logoGap
+    if ($null -ne $lunetteLogo) {
+        $lunetteLogo.Location = New-Object System.Drawing.Point($logoX, $y)
+        [void]$panel.Controls.Add($lunetteLogo)
+        $logoX = $lunetteLogo.Right + $logoGap
+    }
+    if ($null -ne $planifLogo) {
+        $planifLogo.Location = New-Object System.Drawing.Point($logoX, $y)
+        [void]$panel.Controls.Add($planifLogo)
+    }
     $y += 34
     $i++
 }

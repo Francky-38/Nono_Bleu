@@ -33,3 +33,4 @@ _DATA/*.zip
 _DATA/EXPORTS/
 _DATA/Traction*.csv
 _DATA/planificateur_etat.json
+_DATA/lunette_etat.json
