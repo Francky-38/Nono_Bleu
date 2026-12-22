@@ -1005,13 +1005,14 @@ while ($i -lt $entries.Count) {
     $logoGap = 6
     $logosWidth = 0
     if ([string]$entry.Title -eq 'Configuration profils' -and (Test-Path -LiteralPath $lunetteLogoPath -PathType Leaf)) {
-        # Logo entre le bouton et le Planificateur, meme hauteur que le logo Planificateur (30 px).
+        # Logo entre le bouton et le Planificateur : les deux tiers de la hauteur du logo Planificateur (30 px), centre sur la ligne du bouton.
+        $lunetteHeight = 20
         $loadedLunette = [System.Drawing.Image]::FromFile($lunetteLogoPath)
         $lunetteBitmap = New-Object System.Drawing.Bitmap($loadedLunette)
-        $lunetteWidth = [int][Math]::Round(30 * $loadedLunette.Width / $loadedLunette.Height)
+        $lunetteWidth = [int][Math]::Round($lunetteHeight * $loadedLunette.Width / $loadedLunette.Height)
         $loadedLunette.Dispose()
         $lunetteLogo = New-Object System.Windows.Forms.PictureBox
-        $lunetteLogo.Size = New-Object System.Drawing.Size($lunetteWidth, 30)
+        $lunetteLogo.Size = New-Object System.Drawing.Size($lunetteWidth, $lunetteHeight)
         $lunetteLogo.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
         $lunetteLogo.BackColor = $form.BackColor
         $lunetteLogo.Image = $lunetteBitmap
@@ -1042,7 +1043,7 @@ while ($i -lt $entries.Count) {
     [void]$panel.Controls.Add($button)
     $logoX = 2 + $toolWidth + $logoGap
     if ($null -ne $lunetteLogo) {
-        $lunetteLogo.Location = New-Object System.Drawing.Point($logoX, $y)
+        $lunetteLogo.Location = New-Object System.Drawing.Point($logoX, ($y + [int][Math]::Round((30 - $lunetteLogo.Height) / 2)))
         [void]$panel.Controls.Add($lunetteLogo)
         $logoX = $lunetteLogo.Right + $logoGap
     }

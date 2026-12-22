@@ -523,6 +523,23 @@ function Start-LunetteCountdown {
     Update-LunetteStatus
 }
 
+function Get-LunetteRandomLocation {
+    # Position aleatoire dans la zone de travail de l'ecran principal. La hauteur reservee tient compte de la pastille du
+    # compte a rebours, ajoutee sous les lunettes apres le clic : elle ne sort donc jamais de l'ecran.
+    param([System.Drawing.Rectangle]$Area, [int]$Width, [int]$Height)
+    $margin = 8
+    $countdownHeight = 34
+    $minX = $Area.Left + $margin
+    $minY = $Area.Top + $margin
+    $maxX = $Area.Right - $Width - $margin
+    $maxY = $Area.Bottom - $Height - $countdownHeight - $margin
+    $x = $minX
+    $y = $minY
+    if ($maxX -gt $minX) { $x = Get-Random -Minimum $minX -Maximum ($maxX + 1) }
+    if ($maxY -gt $minY) { $y = Get-Random -Minimum $minY -Maximum ($maxY + 1) }
+    return New-Object System.Drawing.Point($x, $y)
+}
+
 function Show-LunetteOverlay {
     if ($null -ne $script:Overlay -and -not $script:Overlay.IsDisposed -and $script:Overlay.Visible) {
         $script:Overlay.BringToFront()
@@ -560,10 +577,7 @@ function Show-LunetteOverlay {
     $script:CountdownLeft = 0
     $overlay.Show()
     Update-LunetteOverlayBitmap
-    $overlay.Location = New-Object System.Drawing.Point(
-        ($area.Left + [int](($area.Width - $overlay.Width) / 2)),
-        ($area.Top + [int](($area.Height - $overlay.Height) / 3))
-    )
+    $overlay.Location = Get-LunetteRandomLocation -Area $area -Width $overlay.Width -Height $overlay.Height
     $overlay.ApplyBitmap($script:OverlayBitmap)
     $overlay.Activate()
     Update-LunetteStatus

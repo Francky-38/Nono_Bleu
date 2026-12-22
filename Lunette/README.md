@@ -21,7 +21,7 @@ Les reglages sont enregistres dans `_DATA\lunette_etat.json` (non versionne) et 
 
 A chaque affichage, une image est choisie au hasard dans `Lunette\images\*.png`, sans reprendre deux fois de suite la meme s'il y en a au moins deux. S'il n'y a aucune image, le logo `lunette-fond-transparent.png` est utilise.
 
-Les lunettes sont dessinees dans une fenetre a transparence alpha 32 bits. Elles restent a l'ecran jusqu'au clic gauche, qui demarre le compte a rebours (`20 s`, `19 s`, ...). A la fin, elles disparaissent et, si l'affichage est en marche, la frequence repart pour le prochain rappel.
+Les lunettes apparaissent a une position aleatoire de l'ecran principal (zone de travail, hors barre des taches), avec une marge de 8 pixels et la place reservee au compte a rebours : elles ne sortent jamais de l'ecran. Les lunettes sont dessinees dans une fenetre a transparence alpha 32 bits. Elles restent a l'ecran jusqu'au clic gauche, qui demarre le compte a rebours (`20 s`, `19 s`, ...). A la fin, elles disparaissent et, si l'affichage est en marche, la frequence repart pour le prochain rappel.
 
 Le bouton `×`, le clic droit et la touche Echap ferment les lunettes sans lancer le decompte. La frequence repart alors normalement.
 
