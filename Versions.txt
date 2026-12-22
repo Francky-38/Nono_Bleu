@@ -1,4 +1,4 @@
-V379 - Plani_prod : cadre Suivi, colonne du milieu : titre Plans (FT / N plan) et entete FT / Plan du petit tableau supprimes
+V380 - Lunette : 20 images aleatoires, affichage alpha 32 bits, bouton × / clic droit / Echap pour fermer sans decompte
 V378 - IHM_NONO : logo Lunette entre Configuration profils et le Planificateur ; programme Lunette (frequence, duree apres clic, Demarrer / Arreter / Tester, lunettes a l'ecran jusqu'au clic puis compte a rebours)
 V377 - Drainer Commandes : ExportClient.csv lu avec tabulation ou point-virgule (le fichier réel est tabulé ; le point-virgule seul ignorait toutes les lignes)
 V376 - Drainer Commandes : les commandes du pilotage qui ont une date d'Entrée EL et qui ne sont pas en base sont ajoutées depuis ExportClient.csv ; Plani_prod : larme du Père Noël rétablie, illumination du sapin conservée
