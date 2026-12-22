@@ -46,6 +46,143 @@ namespace Nono {
 '@
 }
 
+if (-not ('Nono.LunetteOverlayForm' -as [type])) {
+    Add-Type -ReferencedAssemblies @('System.Windows.Forms', 'System.Drawing') -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace Nono {
+    public class LunetteOverlayForm : Form {
+        public LunetteOverlayForm() {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            TopMost = true;
+            StartPosition = FormStartPosition.Manual;
+            KeyPreview = true;
+        }
+
+        protected override CreateParams CreateParams {
+            get {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= 0x00080000; // WS_EX_LAYERED
+                cp.ExStyle |= 0x00000080; // WS_EX_TOOLWINDOW
+                return cp;
+            }
+        }
+
+        public void ApplyBitmap(Bitmap bitmap) {
+            if (bitmap == null) { throw new ArgumentNullException("bitmap"); }
+            IntPtr screenDc = GetDC(IntPtr.Zero);
+            IntPtr memDc = CreateCompatibleDC(screenDc);
+            IntPtr dib = IntPtr.Zero;
+            IntPtr old = IntPtr.Zero;
+            try {
+                BITMAPINFOHEADER header = new BITMAPINFOHEADER();
+                header.biSize = 40;
+                header.biWidth = bitmap.Width;
+                header.biHeight = -bitmap.Height;
+                header.biPlanes = 1;
+                header.biBitCount = 32;
+                header.biCompression = 0;
+                IntPtr bits;
+                dib = CreateDIBSection(screenDc, ref header, 0, out bits, IntPtr.Zero, 0);
+                if (dib == IntPtr.Zero || bits == IntPtr.Zero) {
+                    throw new InvalidOperationException("CreateDIBSection a echoue.");
+                }
+                CopyPremultiplied(bitmap, bits);
+                old = SelectObject(memDc, dib);
+                SIZE size = new SIZE(bitmap.Width, bitmap.Height);
+                POINT source = new POINT(0, 0);
+                POINT dest = new POINT(Left, Top);
+                BLENDFUNCTION blend = new BLENDFUNCTION();
+                blend.BlendOp = 0;
+                blend.BlendFlags = 0;
+                blend.SourceConstantAlpha = 255;
+                blend.AlphaFormat = 1;
+                UpdateLayeredWindow(Handle, screenDc, ref dest, ref size, memDc, ref source, 0, ref blend, 2);
+            }
+            finally {
+                if (dib != IntPtr.Zero) {
+                    SelectObject(memDc, old);
+                    DeleteObject(dib);
+                }
+                DeleteDC(memDc);
+                ReleaseDC(IntPtr.Zero, screenDc);
+            }
+        }
+
+        private static void CopyPremultiplied(Bitmap bitmap, IntPtr bits) {
+            BitmapData data = bitmap.LockBits(
+                new Rectangle(0, 0, bitmap.Width, bitmap.Height),
+                ImageLockMode.ReadOnly,
+                PixelFormat.Format32bppArgb);
+            try {
+                int stride = data.Stride;
+                byte[] pixels = new byte[stride * bitmap.Height];
+                Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+                byte[] packed = new byte[bitmap.Width * bitmap.Height * 4];
+                int dest = 0;
+                for (int y = 0; y < bitmap.Height; y++) {
+                    int row = y * stride;
+                    for (int x = 0; x < bitmap.Width; x++) {
+                        int i = row + (x * 4);
+                        int alpha = pixels[i + 3];
+                        packed[dest] = (byte)(pixels[i] * alpha / 255);
+                        packed[dest + 1] = (byte)(pixels[i + 1] * alpha / 255);
+                        packed[dest + 2] = (byte)(pixels[i + 2] * alpha / 255);
+                        packed[dest + 3] = (byte)alpha;
+                        dest += 4;
+                    }
+                }
+                Marshal.Copy(packed, 0, bits, packed.Length);
+            }
+            finally {
+                bitmap.UnlockBits(data);
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int X; public int Y; public POINT(int x, int y) { X = x; Y = y; } }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SIZE { public int Width; public int Height; public SIZE(int w, int h) { Width = w; Height = h; } }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        private struct BLENDFUNCTION {
+            public byte BlendOp;
+            public byte BlendFlags;
+            public byte SourceConstantAlpha;
+            public byte AlphaFormat;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BITMAPINFOHEADER {
+            public int biSize;
+            public int biWidth;
+            public int biHeight;
+            public short biPlanes;
+            public short biBitCount;
+            public int biCompression;
+            public int biSizeImage;
+            public int biXPelsPerMeter;
+            public int biYPelsPerMeter;
+            public int biClrUsed;
+            public int biClrImportant;
+        }
+
+        [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
+        [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDc);
+        [DllImport("user32.dll")] private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pptSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
+        [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hDc);
+        [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hDc);
+        [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hDc, IntPtr hObject);
+        [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
+        [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER pbmi, uint iUsage, out IntPtr ppvBits, IntPtr hSection, uint dwOffset);
+    }
+}
+'@
+}
+
 $createdNew = $false
 $script:Mutex = New-Object System.Threading.Mutex($true, 'Local\Nono_Lunette', [ref]$createdNew)
 if (-not $createdNew) {
@@ -94,24 +231,54 @@ function Save-LunetteState {
     [System.IO.File]::WriteAllText($script:StatePath, $json, $utf8)
 }
 
+function Get-LunetteImagePaths {
+    $dir = Join-Path $PSScriptRoot 'images'
+    $files = @()
+    if (Test-Path -LiteralPath $dir -PathType Container) {
+        $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.png' -File | Sort-Object Name | ForEach-Object { $_.FullName })
+    }
+    if ($files.Count -eq 0) { return @($script:LogoPath) }
+    return $files
+}
+
+function Select-LunetteImagePath {
+    $paths = @(Get-LunetteImagePaths)
+    if ($paths.Count -le 1) {
+        $script:LastImagePath = $paths[0]
+        return $paths[0]
+    }
+    $choices = @($paths | Where-Object { $_ -ne $script:LastImagePath })
+    if ($choices.Count -eq 0) { $choices = $paths }
+    $pick = $choices[(Get-Random -Maximum $choices.Count)]
+    $script:LastImagePath = $pick
+    return $pick
+}
+
 function Get-LunetteImage {
-    $loaded = [System.Drawing.Image]::FromFile($script:LogoPath)
+    param([string]$Path)
+    $loaded = [System.Drawing.Image]::FromFile($Path)
     try {
         $bitmap = New-Object System.Drawing.Bitmap($loaded.Width, $loaded.Height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-        for ($y = 0; $y -lt $loaded.Height; $y++) {
-            for ($x = 0; $x -lt $loaded.Width; $x++) {
-                $pixel = $loaded.GetPixel($x, $y)
-                if ($pixel.A -lt 16) {
-                    $bitmap.SetPixel($x, $y, [System.Drawing.Color]::FromArgb(0, 0, 0, 0))
-                    continue
-                }
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        $graphics.DrawImage($loaded, 0, 0, $loaded.Width, $loaded.Height)
+        $graphics.Dispose()
+
+        $hasAlpha = $false
+        for ($y = 0; $y -lt $bitmap.Height -and -not $hasAlpha; $y++) {
+            for ($x = 0; $x -lt $bitmap.Width; $x++) {
+                if ($bitmap.GetPixel($x, $y).A -lt 250) { $hasAlpha = $true; break }
+            }
+        }
+        if ($hasAlpha) { return $bitmap }
+
+        # Logo de secours sans canal alpha : le fond blanc devient transparent.
+        for ($y = 0; $y -lt $bitmap.Height; $y++) {
+            for ($x = 0; $x -lt $bitmap.Width; $x++) {
+                $pixel = $bitmap.GetPixel($x, $y)
                 $nearWhite = ($pixel.R -ge 245 -and $pixel.G -ge 245 -and $pixel.B -ge 245)
                 $blue = ($pixel.B -gt ($pixel.R + 12) -and $pixel.B -gt ($pixel.G + 4))
                 if ($nearWhite -and -not $blue) {
                     $bitmap.SetPixel($x, $y, [System.Drawing.Color]::FromArgb(0, 0, 0, 0))
-                }
-                else {
-                    $bitmap.SetPixel($x, $y, [System.Drawing.Color]::FromArgb(255, $pixel.R, $pixel.G, $pixel.B))
                 }
             }
         }
@@ -128,6 +295,9 @@ $script:NextAt = $null
 $script:Overlay = $null
 $script:CountdownLeft = 0
 $script:GlassesImage = $null
+$script:LastImagePath = ''
+$script:CloseRect = [System.Drawing.Rectangle]::Empty
+$script:OverlayBitmap = $null
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = $script:WindowTitle
@@ -135,7 +305,7 @@ $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.MinimizeBox = $true
-$form.ClientSize = New-Object System.Drawing.Size(340, 248)
+$form.ClientSize = New-Object System.Drawing.Size(420, 292)
 $form.BackColor = [System.Drawing.Color]::White
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 
@@ -149,7 +319,7 @@ $freqBox = New-Object System.Windows.Forms.NumericUpDown
 $freqBox.Minimum = 1
 $freqBox.Maximum = 240
 $freqBox.Value = [decimal]$script:State.FrequenceMinutes
-$freqBox.Location = New-Object System.Drawing.Point(200, 14)
+$freqBox.Location = New-Object System.Drawing.Point(280, 14)
 $freqBox.Size = New-Object System.Drawing.Size(120, 24)
 [void]$form.Controls.Add($freqBox)
 
@@ -163,7 +333,7 @@ $dureeBox = New-Object System.Windows.Forms.NumericUpDown
 $dureeBox.Minimum = 1
 $dureeBox.Maximum = 600
 $dureeBox.Value = [decimal]$script:State.DureeSecondes
-$dureeBox.Location = New-Object System.Drawing.Point(200, 50)
+$dureeBox.Location = New-Object System.Drawing.Point(280, 50)
 $dureeBox.Size = New-Object System.Drawing.Size(120, 24)
 [void]$form.Controls.Add($dureeBox)
 
@@ -187,16 +357,22 @@ $stopButton.Enabled = $false
 $testButton = New-Object System.Windows.Forms.Button
 $testButton.Text = 'Tester'
 $testButton.Location = New-Object System.Drawing.Point(232, 96)
-$testButton.Size = New-Object System.Drawing.Size(88, 30)
+$testButton.Size = New-Object System.Drawing.Size(168, 30)
 $testButton.FlatStyle = 'Flat'
 $testButton.BackColor = [System.Drawing.Color]::FromArgb(244, 244, 244)
 [void]$form.Controls.Add($testButton)
 
 $statusLabel = New-Object System.Windows.Forms.Label
-$statusLabel.Location = New-Object System.Drawing.Point(16, 144)
-$statusLabel.Size = New-Object System.Drawing.Size(308, 84)
+$statusLabel.Location = New-Object System.Drawing.Point(16, 140)
+$statusLabel.Size = New-Object System.Drawing.Size(388, 48)
 $statusLabel.Text = 'Arrêté.'
 [void]$form.Controls.Add($statusLabel)
+
+$helpLabel = New-Object System.Windows.Forms.Label
+$helpLabel.Location = New-Object System.Drawing.Point(16, 196)
+$helpLabel.Size = New-Object System.Drawing.Size(388, 80)
+$helpLabel.Text = 'Clic gauche sur les lunettes : lance le décompte · × / clic droit / Échap : fermer sans décompte'
+[void]$form.Controls.Add($helpLabel)
 
 function Get-LunetteFrequence {
     return [int]$freqBox.Value
@@ -237,15 +413,112 @@ function Close-LunetteOverlay {
         catch { }
         $script:Overlay = $null
     }
+    if ($null -ne $script:OverlayBitmap) {
+        $script:OverlayBitmap.Dispose()
+        $script:OverlayBitmap = $null
+    }
+    if ($null -ne $script:GlassesImage) {
+        $script:GlassesImage.Dispose()
+        $script:GlassesImage = $null
+    }
+}
+
+function Dismiss-LunetteOverlay {
+    # Ferme les lunettes sans lancer le compte a rebours. La frequence repart si l'affichage est en marche.
+    Close-LunetteOverlay
+    if ($script:Running) {
+        $script:NextAt = (Get-Date).AddMinutes((Get-LunetteFrequence))
+    }
+    Update-LunetteStatus
+}
+
+function New-LunetteRoundedRect {
+    param([System.Drawing.Rectangle]$Rect, [int]$Radius)
+    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $d = $Radius * 2
+    $path.AddArc($Rect.X, $Rect.Y, $d, $d, 180, 90)
+    $path.AddArc(($Rect.Right - $d), $Rect.Y, $d, $d, 270, 90)
+    $path.AddArc(($Rect.Right - $d), ($Rect.Bottom - $d), $d, $d, 0, 90)
+    $path.AddArc($Rect.X, ($Rect.Bottom - $d), $d, $d, 90, 90)
+    $path.CloseFigure()
+    return $path
+}
+
+function Update-LunetteOverlayBitmap {
+    if ($null -eq $script:Overlay -or $script:Overlay.IsDisposed -or $null -eq $script:GlassesImage) { return }
+
+    $pad = 14
+    $closeSize = 22
+    $drawW = $script:GlassesImage.Width
+    $drawH = $script:GlassesImage.Height
+    if ($drawW -lt 280) {
+        $scale = 320.0 / $drawW
+        $drawW = [int][Math]::Round($drawW * $scale)
+        $drawH = [int][Math]::Round($drawH * $scale)
+    }
+    $countH = 0
+    if ($script:CountdownLeft -gt 0) { $countH = 34 }
+    $width = [Math]::Max($drawW, 120) + ($pad * 2)
+    $height = $pad + $drawH + 8 + $countH + $pad
+    $bitmap = New-Object System.Drawing.Bitmap($width, $height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.Clear([System.Drawing.Color]::Transparent)
+    $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+    $graphics.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
+    $graphics.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+
+    $imgX = [int](($width - $drawW) / 2)
+    $imgY = $pad
+    $graphics.DrawImage($script:GlassesImage, $imgX, $imgY, $drawW, $drawH)
+
+    $closeX = $width - $pad - $closeSize
+    $closeY = 6
+    $script:CloseRect = New-Object System.Drawing.Rectangle($closeX, $closeY, $closeSize, $closeSize)
+    $closeBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(170, 30, 40, 55))
+    $graphics.FillEllipse($closeBrush, $script:CloseRect)
+    $closeBrush.Dispose()
+    $closePen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(235, 255, 255, 255), 1.6)
+    $graphics.DrawLine($closePen, ($closeX + 6), ($closeY + 6), ($closeX + $closeSize - 7), ($closeY + $closeSize - 7))
+    $graphics.DrawLine($closePen, ($closeX + $closeSize - 7), ($closeY + 6), ($closeX + 6), ($closeY + $closeSize - 7))
+    $closePen.Dispose()
+
+    if ($script:CountdownLeft -gt 0) {
+        $text = ('{0} s' -f $script:CountdownLeft)
+        $font = New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)
+        $size = $graphics.MeasureString($text, $font)
+        $pillW = [int][Math]::Ceiling($size.Width) + 22
+        $pillH = 26
+        $pillX = [int](($width - $pillW) / 2)
+        $pillY = $imgY + $drawH + 8
+        $pill = New-Object System.Drawing.Rectangle($pillX, $pillY, $pillW, $pillH)
+        $pillPath = New-LunetteRoundedRect -Rect $pill -Radius 12
+        $pillBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(190, 245, 250, 255))
+        $graphics.FillPath($pillBrush, $pillPath)
+        $pillBrush.Dispose()
+        $pillPath.Dispose()
+        $textBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(240, 20, 55, 110))
+        $format = New-Object System.Drawing.StringFormat
+        $format.Alignment = [System.Drawing.StringAlignment]::Center
+        $format.LineAlignment = [System.Drawing.StringAlignment]::Center
+        $graphics.DrawString($text, $font, $textBrush, (New-Object System.Drawing.RectangleF($pillX, $pillY, $pillW, $pillH)), $format)
+        $textBrush.Dispose()
+        $font.Dispose()
+        $format.Dispose()
+    }
+    $graphics.Dispose()
+
+    if ($null -ne $script:OverlayBitmap) { $script:OverlayBitmap.Dispose() }
+    $script:OverlayBitmap = $bitmap
+    $script:Overlay.ClientSize = New-Object System.Drawing.Size($width, $height)
+    $script:Overlay.ApplyBitmap($bitmap)
 }
 
 function Start-LunetteCountdown {
     if ($script:CountdownLeft -gt 0) { return }
     $script:CountdownLeft = Get-LunetteDuree
-    if ($null -ne $script:CountdownLabel -and -not $script:CountdownLabel.IsDisposed) {
-        $script:CountdownLabel.Text = ('{0} s' -f $script:CountdownLeft)
-        $script:CountdownLabel.Visible = $true
-    }
+    Update-LunetteOverlayBitmap
     $script:CountdownTimer.Start()
     Update-LunetteStatus
 }
@@ -253,63 +526,46 @@ function Start-LunetteCountdown {
 function Show-LunetteOverlay {
     if ($null -ne $script:Overlay -and -not $script:Overlay.IsDisposed -and $script:Overlay.Visible) {
         $script:Overlay.BringToFront()
+        $script:Overlay.Activate()
         return
     }
     Close-LunetteOverlay
-    if ($null -eq $script:GlassesImage) {
-        $script:GlassesImage = Get-LunetteImage
-    }
+    $imagePath = Select-LunetteImagePath
+    $script:GlassesImage = Get-LunetteImage -Path $imagePath
 
-    $scale = 3.4
-    $imgW = [int][Math]::Round($script:GlassesImage.Width * $scale)
-    $imgH = [int][Math]::Round($script:GlassesImage.Height * $scale)
-
-    $overlay = New-Object System.Windows.Forms.Form
-    $overlay.FormBorderStyle = 'None'
-    $overlay.ShowInTaskbar = $false
-    $overlay.TopMost = $true
-    $overlay.StartPosition = 'Manual'
-    $overlay.BackColor = [System.Drawing.Color]::Magenta
-    $overlay.TransparencyKey = [System.Drawing.Color]::Magenta
-    $overlay.ClientSize = New-Object System.Drawing.Size(($imgW + 16), ($imgH + 36))
-
-    $picture = New-Object System.Windows.Forms.PictureBox
-    $picture.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
-    $picture.Image = $script:GlassesImage
-    $picture.BackColor = [System.Drawing.Color]::Magenta
-    $picture.Location = New-Object System.Drawing.Point(8, 4)
-    $picture.Size = New-Object System.Drawing.Size($imgW, $imgH)
-    $picture.Cursor = [System.Windows.Forms.Cursors]::Hand
-    [void]$overlay.Controls.Add($picture)
-
-    $countLabel = New-Object System.Windows.Forms.Label
-    $countLabel.AutoSize = $false
-    $countLabel.TextAlign = 'MiddleCenter'
-    $countLabel.Font = New-Object System.Drawing.Font('Segoe UI', 11)
-    $countLabel.ForeColor = [System.Drawing.Color]::FromArgb(20, 70, 140)
-    $countLabel.BackColor = [System.Drawing.Color]::FromArgb(245, 250, 255)
-    $countLabel.Location = New-Object System.Drawing.Point(8, ($imgH + 6))
-    $countLabel.Size = New-Object System.Drawing.Size($imgW, 24)
-    $countLabel.Visible = $false
-    [void]$overlay.Controls.Add($countLabel)
-    $script:CountdownLabel = $countLabel
-
-    $onClick = {
+    $overlay = New-Object Nono.LunetteOverlayForm
+    $overlay.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $overlay.Add_MouseUp({
+        param($sender, $eventArgs)
+        if ($eventArgs.Button -eq [System.Windows.Forms.MouseButtons]::Right) {
+            Dismiss-LunetteOverlay
+            return
+        }
+        if ($eventArgs.Button -ne [System.Windows.Forms.MouseButtons]::Left) { return }
+        if ($script:CloseRect.Contains($eventArgs.Location)) {
+            Dismiss-LunetteOverlay
+            return
+        }
         Start-LunetteCountdown
-    }
-    $picture.Add_Click($onClick)
-    $overlay.Add_Click($onClick)
+    })
+    $overlay.Add_KeyDown({
+        param($sender, $eventArgs)
+        if ($eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::Escape) {
+            Dismiss-LunetteOverlay
+        }
+    })
 
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $script:Overlay = $overlay
+    $script:CountdownLeft = 0
+    $overlay.Show()
+    Update-LunetteOverlayBitmap
     $overlay.Location = New-Object System.Drawing.Point(
         ($area.Left + [int](($area.Width - $overlay.Width) / 2)),
         ($area.Top + [int](($area.Height - $overlay.Height) / 3))
     )
-
-    $script:Overlay = $overlay
-    $script:CountdownLeft = 0
-    $overlay.Show()
-    $overlay.BringToFront()
+    $overlay.ApplyBitmap($script:OverlayBitmap)
+    $overlay.Activate()
     Update-LunetteStatus
 }
 
@@ -331,7 +587,6 @@ function Stop-LunetteSchedule {
     Update-LunetteStatus
 }
 
-$script:CountdownLabel = $null
 $script:CountdownTimer = New-Object System.Windows.Forms.Timer
 $script:CountdownTimer.Interval = 1000
 $script:CountdownTimer.Add_Tick({
@@ -349,9 +604,7 @@ $script:CountdownTimer.Add_Tick({
         Update-LunetteStatus
         return
     }
-    if ($null -ne $script:CountdownLabel -and -not $script:CountdownLabel.IsDisposed) {
-        $script:CountdownLabel.Text = ('{0} s' -f $script:CountdownLeft)
-    }
+    Update-LunetteOverlayBitmap
     Update-LunetteStatus
 })
 
@@ -409,6 +662,7 @@ try {
 finally {
     $script:WatchTimer.Dispose()
     $script:CountdownTimer.Dispose()
+    if ($null -ne $script:OverlayBitmap) { $script:OverlayBitmap.Dispose() }
     if ($null -ne $script:GlassesImage) { $script:GlassesImage.Dispose() }
     $form.Dispose()
     try { $script:Mutex.ReleaseMutex() } catch { }

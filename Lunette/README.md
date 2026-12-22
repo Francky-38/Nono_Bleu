@@ -19,6 +19,10 @@ Les reglages sont enregistres dans `_DATA\lunette_etat.json` (non versionne) et 
 
 ## Affichage
 
-Les lunettes restent a l'ecran jusqu'au clic. Le clic demarre le compte a rebours (`20 s`, `19 s`, ...). A la fin, elles disparaissent et, si l'affichage est en marche, la frequence repart pour le prochain rappel.
+A chaque affichage, une image est choisie au hasard dans `Lunette\images\*.png`, sans reprendre deux fois de suite la meme s'il y en a au moins deux. S'il n'y a aucune image, le logo `lunette-fond-transparent.png` est utilise.
 
-Le logo d'origine est `lunette.png`. `lunette-fond-transparent.png` est la meme image avec le fond blanc rendu transparent, pour le bouton et la fenetre d'affichage.
+Les lunettes sont dessinees dans une fenetre a transparence alpha 32 bits. Elles restent a l'ecran jusqu'au clic gauche, qui demarre le compte a rebours (`20 s`, `19 s`, ...). A la fin, elles disparaissent et, si l'affichage est en marche, la frequence repart pour le prochain rappel.
+
+Le bouton `×`, le clic droit et la touche Echap ferment les lunettes sans lancer le decompte. La frequence repart alors normalement.
+
+Le logo d'origine est `lunette.png`. `lunette-fond-transparent.png` est la meme image avec le fond blanc rendu transparent, pour le bouton IHM_NONO et comme image de secours.
