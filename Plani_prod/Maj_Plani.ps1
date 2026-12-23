@@ -1171,6 +1171,8 @@ $ErrorActionPreference = 'Stop'
 
 $script:PlaniLogBox = $null
 $script:PlaniCommandesAffichees = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+# Tableaux PowerPoint / Auteur, stockes une seule fois dans la page (identifiant -> tableau) et references par les cellules.
+$script:PlaniRapportsGlobaux = @{}
 $script:PlaniRunning = $false
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -2080,9 +2082,12 @@ function Get-PlaniFichiersPptx {
             if ($null -ne $Noms -and $Noms.ContainsKey($pa)) {
                 $nom = [string]$Noms[$pa]
             }
+            $dateModif = ''
+            try { $dateModif = [System.IO.File]::GetLastWriteTime($file).ToString('dd/MM/yyyy HH:mm') } catch { }
             [void]$files.Add([pscustomobject]@{
                 Nom = [System.IO.Path]::GetFileName($file)
                 Auteur = $nom
+                Date = $dateModif
                 Chemin = $file
             })
         }
@@ -2143,17 +2148,347 @@ function Clear-PlaniPendingUiError {
     }
 }
 
+function New-PlaniCachePptx {
+    # Cache partage pour toute la generation : dossiers deja lus (Dossiers) et tableaux SOP deja construits (Tableaux).
+    return @{ Dossiers = @{}; Tableaux = @{} }
+}
+
+function Get-PlaniTableauPoste {
+    # Tableau SOP d'un poste (dossiers, fichiers pptx, auteur, date de modification) pour la commande dont le dossier methode est $Methode.
+    # Lecture unique : le resultat est memorise sous la cle dossier methode + dossiers du poste. Retourne $null s'il n'y a aucun pptx.
+    param(
+        [Parameter(Mandatory = $true)][string]$Methode,
+        $Relatives,
+        $Noms,
+        [Parameter(Mandatory = $true)]$CachePartage,
+        [switch]$Detail
+    )
+
+    $listeRelatives = @($Relatives)
+    $cleTableau = $Methode.TrimEnd('\').ToLowerInvariant() + '|' + (($listeRelatives | ForEach-Object { ([string]$_).ToLowerInvariant() }) -join ';')
+    $tableaux = $CachePartage['Tableaux']
+    $cache = $CachePartage['Dossiers']
+    if ($tableaux.ContainsKey($cleTableau)) {
+        $dejaLu = $tableaux[$cleTableau]
+        if ($Detail) {
+            if ($null -ne $dejaLu) {
+                Write-PlaniLog -Text ('    liste deja lue pour cette commande, auteurs : ' + [string]$dejaLu['auteurs']) -ColorName 'Green'
+            }
+            else {
+                Write-PlaniLog -Text '    liste deja lue pour cette commande : aucun pptx' -ColorName 'Gold'
+            }
+        }
+        return $dejaLu
+    }
+    $names = New-Object System.Collections.Generic.List[string]
+    $seen = @{}
+    $dossiers = New-Object System.Collections.Generic.List[object]
+    foreach ($relative in $listeRelatives) {
+        $folder = Get-PlaniDossierPoste -Methode $Methode -RelativePath ([string]$relative)
+        if ([string]::IsNullOrWhiteSpace($folder)) {
+            continue
+        }
+        if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+            if ($Detail) { Write-PlaniLog -Text ('    dossier introuvable : ' + $folder) -ColorName 'Gold' }
+            continue
+        }
+        if ($Detail) { Write-PlaniLog -Text ('    ' + $folder) }
+        $fichierObjs = New-Object System.Collections.Generic.List[object]
+        foreach ($fichier in (Get-PlaniFichiersPptx -Folder $folder -Noms $Noms -Cache $cache)) {
+            if ($null -eq $fichier -or [string]::IsNullOrWhiteSpace([string]$fichier.Nom)) {
+                continue
+            }
+            $nom = [string]$fichier.Auteur
+            [void]$fichierObjs.Add(@{ nom = [string]$fichier.Nom; auteur = $nom; date = [string]$fichier.Date; chemin = [string]$fichier.Chemin })
+            if (-not [string]::IsNullOrWhiteSpace($nom) -and -not $seen.ContainsKey($nom)) {
+                $seen[$nom] = $true
+                [void]$names.Add($nom)
+            }
+            if ($Detail) { Write-PlaniLog -Text ('      ' + [string]$fichier.Nom + '  -  ' + $nom) }
+        }
+        if ($fichierObjs.Count -eq 0 -and $Detail) {
+            Write-PlaniLog -Text '      aucun pptx' -ColorName 'Gold'
+        }
+        if ($fichierObjs.Count -gt 0) {
+            [void]$dossiers.Add(@{ dossier = $folder; fichiers = $fichierObjs.ToArray() })
+        }
+    }
+    if ($names.Count -gt 0) {
+        if ($Detail) { Write-PlaniLog -Text ('    auteurs : ' + ($names -join ', ')) -ColorName 'Green' }
+        $rapportNouveau = @{
+            id = 'p' + ($tableaux.Count + 1)
+            auteurs = ($names -join ', ')
+            dossiers = $dossiers.ToArray()
+        }
+        $tableaux[$cleTableau] = $rapportNouveau
+        return $rapportNouveau
+    }
+    $tableaux[$cleTableau] = $null
+    return $null
+}
+
+function Get-PlaniSopPeriode {
+    # Periode (Entree EL) des commandes de Pilot dont les SOP sont relevees : de J - SopDepuisJ a J + SopJusquaJ (_CONFIG\plani_prod.ps1).
+    param($Config)
+
+    $depuis = 7
+    $jusqua = 14
+    if ($null -ne $Config -and $Config -is [hashtable]) {
+        $valeur = 0
+        if ($Config.ContainsKey('SopDepuisJ') -and [int]::TryParse(([string]$Config['SopDepuisJ']).Trim(), [ref]$valeur)) { $depuis = $valeur }
+        if ($Config.ContainsKey('SopJusquaJ') -and [int]::TryParse(([string]$Config['SopJusquaJ']).Trim(), [ref]$valeur)) { $jusqua = $valeur }
+    }
+    $depuis = [Math]::Max(0, [Math]::Min(3650, $depuis))
+    $jusqua = [Math]::Max(0, [Math]::Min(3650, $jusqua))
+    return [pscustomobject]@{ Depuis = $depuis; Jusqua = $jusqua }
+}
+
+function Read-PlaniFichierTexte {
+    # Texte d'un fichier avec son encodage (UTF-8 avec ou sans BOM, UTF-16, sinon Windows-1252), pour le reecrire a l'identique.
+    param([Parameter(Mandatory = $true)][string]$LiteralPath)
+
+    $bytes = [System.IO.File]::ReadAllBytes($LiteralPath)
+    if ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) {
+        return [pscustomobject]@{ Text = [System.Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3); Encoding = (New-Object System.Text.UTF8Encoding $true) }
+    }
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 255 -and $bytes[1] -eq 254) {
+        return [pscustomobject]@{ Text = [System.Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2); Encoding = (New-Object System.Text.UnicodeEncoding $false, $true) }
+    }
+    $utf8Strict = New-Object System.Text.UTF8Encoding $false, $true
+    try {
+        return [pscustomobject]@{ Text = $utf8Strict.GetString($bytes); Encoding = (New-Object System.Text.UTF8Encoding $false) }
+    }
+    catch {
+        $ansi = [System.Text.Encoding]::GetEncoding(1252)
+        return [pscustomobject]@{ Text = $ansi.GetString($bytes); Encoding = $ansi }
+    }
+}
+
+function Save-PlaniConfigValues {
+    # Ecrit des valeurs entieres (cle = valeur) dans le profil actif uniquement : _CONFIG\plani_prod.ps1 (fichier utilise) et sa variante "plani_prod - <profil>.ps1"
+    # (celle dont le contenu, hors ces cles, est identique au fichier actif), pour qu'un retour a ce profil ne perde pas les valeurs. L'autre profil n'est pas touche.
+    # Si le profil actif n'est pas identifiable, seul plani_prod.ps1 est ecrit. Une cle absente est ajoutee a la fin de la table $Config.
+    # Retourne les noms des fichiers ecrits.
+    param(
+        [Parameter(Mandatory = $true)][string]$ConfigPath,
+        [Parameter(Mandatory = $true)]$Values
+    )
+
+    $dir = [System.IO.Path]::GetDirectoryName($ConfigPath)
+    $base = [System.IO.Path]::GetFileNameWithoutExtension($ConfigPath)
+    $normaliser = {
+        param([string]$Texte, $Cles)
+        $lignes = New-Object System.Collections.Generic.List[string]
+        foreach ($ligne in ($Texte -split "`r?`n")) {
+            $ignore = $false
+            foreach ($cle in $Cles) {
+                if ($ligne -match ('^\s*' + [regex]::Escape([string]$cle) + '\s*=')) { $ignore = $true; break }
+            }
+            if (-not $ignore) { [void]$lignes.Add($ligne.TrimEnd()) }
+        }
+        return (($lignes.ToArray() -join "`n").TrimEnd())
+    }
+    $files = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $ConfigPath -PathType Leaf) {
+        [void]$files.Add($ConfigPath)
+        $cles = @($Values.Keys)
+        $texteActif = & $normaliser ([string](Read-PlaniFichierTexte -LiteralPath $ConfigPath).Text) $cles
+        $correspondants = New-Object System.Collections.Generic.List[string]
+        foreach ($variante in @(Get-ChildItem -LiteralPath $dir -Filter ($base + ' - *.ps1') -File -ErrorAction SilentlyContinue)) {
+            $texteVariante = & $normaliser ([string](Read-PlaniFichierTexte -LiteralPath $variante.FullName).Text) $cles
+            if ($texteVariante -ceq $texteActif) { [void]$correspondants.Add($variante.FullName) }
+        }
+        if ($correspondants.Count -eq 1) { [void]$files.Add($correspondants[0]) }
+    }
+    $ecrits = New-Object System.Collections.Generic.List[string]
+    foreach ($file in $files) {
+        $info = Read-PlaniFichierTexte -LiteralPath $file
+        $text = [string]$info.Text
+        $eol = "`n"
+        if ($text.Contains("`r`n")) { $eol = "`r`n" }
+        foreach ($name in @($Values.Keys)) {
+            $valeur = [string][int]$Values[$name]
+            $motif = '(?m)^([ \t]*' + [regex]::Escape([string]$name) + '[ \t]*=[ \t]*)[^\r\n]*'
+            if ([regex]::IsMatch($text, $motif)) {
+                $text = [regex]::Replace($text, $motif, ('${1}' + $valeur))
+                continue
+            }
+            $debutTable = [regex]::Match($text, '(?m)^\$Config\s*=\s*@\{')
+            if (-not $debutTable.Success) { throw ('Table $Config introuvable dans ' + $file) }
+            $fin = [regex]::Match($text.Substring($debutTable.Index), '(?m)^\}')
+            if (-not $fin.Success) { throw ('Fin de la table $Config introuvable dans ' + $file) }
+            $position = $debutTable.Index + $fin.Index
+            $text = $text.Substring(0, $position) + '    ' + $name + ' = ' + $valeur + $eol + $text.Substring($position)
+        }
+        [System.IO.File]::WriteAllText($file, $text, $info.Encoding)
+        [void]$ecrits.Add([System.IO.Path]::GetFileName($file))
+    }
+    return $ecrits.ToArray()
+}
+
+function Get-PlaniPostesParLigne {
+    # Noms de poste distincts de chaque ligne (postes.json), "Poste n" dans l'ordre numerique puis les autres par ordre alphabetique.
+    param(
+        [Parameter(Mandatory = $true)][string]$DataDir,
+        [string[]]$Lignes
+    )
+
+    $resultat = @{}
+    $path = Join-Path $DataDir 'postes.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $resultat }
+    $parsed = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    if ($null -eq $parsed -or $null -eq $parsed.Postes) { return $resultat }
+    foreach ($suffix in $Lignes) {
+        $noms = New-Object System.Collections.Generic.List[string]
+        $vus = @{}
+        foreach ($poste in @($parsed.Postes)) {
+            if ($null -eq $poste.PSObject.Properties['Ligne'] -or $null -eq $poste.PSObject.Properties['Poste']) { continue }
+            if (([string]$poste.Ligne).Trim() -ne $suffix) { continue }
+            $nom = ([string]$poste.Poste).Trim()
+            if ([string]::IsNullOrWhiteSpace($nom) -or $vus.ContainsKey($nom.ToLowerInvariant())) { continue }
+            $vus[$nom.ToLowerInvariant()] = $true
+            [void]$noms.Add($nom)
+        }
+        $tries = @($noms.ToArray() | Sort-Object @{ Expression = { if ($_ -match '(?i)^poste\s*(\d+)$') { [int]$Matches[1] } else { 1000 } } }, @{ Expression = { $_ } })
+        $resultat[$suffix] = $tries
+    }
+    return $resultat
+}
+
+function Get-PlaniSopCommandes {
+    # Commandes dont les SOP sont relevees pour l'onglet Pilot :
+    #  - celles de Pilot dont la date d'entree EL est comprise entre J - Depuis et J + Jusqua (inclus) ;
+    #  - celles des plannings de ligne (veille, jour, jours suivants), toujours relevees.
+    param(
+        $PilotRows,
+        $Lignes,
+        $CommandeParVp,
+        $VanMethode,
+        [datetime]$Day,
+        [int]$Depuis,
+        [int]$Jusqua
+    )
+
+    $debut = $Day.Date.AddDays(-$Depuis)
+    $fin = $Day.Date.AddDays($Jusqua)
+    $liste = New-Object System.Collections.Generic.List[object]
+    $vus = @{}
+    $vansPlanifies = @{}
+    if ($null -ne $Lignes -and $null -ne $CommandeParVp) {
+        foreach ($ligne in $Lignes) {
+            if ($null -eq $ligne -or -not $ligne.Ready -or $null -eq $ligne.Rows) { continue }
+            $index = 0
+            foreach ($tableRow in $ligne.Rows) {
+                if ($index -lt 1) { $index++; continue }
+                $index++
+                $cellules = @($tableRow)
+                if ($cellules.Count -lt 3) { continue }
+                $van = ([string]$cellules[0]).Trim()
+                $vp = [string]$cellules[2]
+                if ([string]::IsNullOrWhiteSpace($van) -or [string]::IsNullOrWhiteSpace($vp) -or -not $CommandeParVp.ContainsKey($vp)) { continue }
+                foreach ($bit in ([string]$CommandeParVp[$vp]).Split(',')) {
+                    $cle = ConvertTo-PlaniCommandeKey $bit
+                    if ([string]::IsNullOrWhiteSpace($cle)) { continue }
+                    if (-not $vansPlanifies.ContainsKey($cle)) { $vansPlanifies[$cle] = New-Object System.Collections.Generic.List[string] }
+                    if (-not $vansPlanifies[$cle].Contains($van)) { [void]$vansPlanifies[$cle].Add($van) }
+                }
+            }
+        }
+    }
+    if ($null -ne $PilotRows) {
+        foreach ($pilotRow in $PilotRows) {
+            if ($null -eq $pilotRow -or $pilotRow.Date -isnot [datetime]) { continue }
+            if ($pilotRow.Date.Date -lt $debut -or $pilotRow.Date.Date -gt $fin) { continue }
+            $cle = ConvertTo-PlaniCommandeKey ([string]$pilotRow.Numero)
+            if ([string]::IsNullOrWhiteSpace($cle) -or $vus.ContainsKey($cle)) { continue }
+            $vus[$cle] = $true
+            $methode = Resolve-PlaniMethodeVan -Van ([string]$pilotRow.Van) -VanMethode $VanMethode
+            if ([string]::IsNullOrWhiteSpace($methode) -and $vansPlanifies.ContainsKey($cle)) {
+                foreach ($vanPlanifie in $vansPlanifies[$cle]) {
+                    $methode = Resolve-PlaniMethodeVan -Van $vanPlanifie -VanMethode $VanMethode
+                    if (-not [string]::IsNullOrWhiteSpace($methode)) { break }
+                }
+            }
+            [void]$liste.Add([pscustomobject]@{ Key = $cle; Numero = ([string]$pilotRow.Numero).Trim(); Methode = $methode; Origine = 'Pilot' })
+        }
+    }
+    foreach ($cle in @($vansPlanifies.Keys | Sort-Object)) {
+        if ($vus.ContainsKey($cle)) { continue }
+        $vus[$cle] = $true
+        $methode = ''
+        foreach ($vanPlanifie in $vansPlanifies[$cle]) {
+            $methode = Resolve-PlaniMethodeVan -Van $vanPlanifie -VanMethode $VanMethode
+            if (-not [string]::IsNullOrWhiteSpace($methode)) { break }
+        }
+        [void]$liste.Add([pscustomobject]@{ Key = $cle; Numero = $cle; Methode = $methode; Origine = 'Planning' })
+    }
+    return $liste.ToArray()
+}
+
+function Get-PlaniSopParCommande {
+    # Pour chaque commande : lignes (EG0, EL0, NG0) puis postes ayant des SOP, avec leur tableau (lecture unique grace au cache).
+    param(
+        $Commandes,
+        $PathPosteMap,
+        $PostesParLigne,
+        $Noms,
+        [Parameter(Mandatory = $true)]$CachePartage,
+        [string[]]$Lignes = @('EG0', 'EL0', 'NG0')
+    )
+
+    $resultat = @{}
+    $liste = @($Commandes)
+    $total = $liste.Count
+    $compteur = 0
+    foreach ($commande in $liste) {
+        $compteur++
+        $lignesCommande = New-Object System.Collections.Generic.List[object]
+        $sansMethode = [string]::IsNullOrWhiteSpace([string]$commande.Methode)
+        $nbPostes = 0
+        if (-not $sansMethode) {
+            foreach ($suffix in $Lignes) {
+                if ($null -eq $PathPosteMap -or -not $PathPosteMap.ContainsKey($suffix) -or $null -eq $PostesParLigne -or -not $PostesParLigne.ContainsKey($suffix)) { continue }
+                $postes = New-Object System.Collections.Generic.List[object]
+                foreach ($nomPoste in @($PostesParLigne[$suffix])) {
+                    $cle = ([string]$nomPoste).ToLowerInvariant()
+                    if (-not $PathPosteMap[$suffix].ContainsKey($cle)) { continue }
+                    $rapport = Get-PlaniTableauPoste -Methode ([string]$commande.Methode) -Relatives @($PathPosteMap[$suffix][$cle]) -Noms $Noms -CachePartage $CachePartage
+                    if ($null -ne $rapport) {
+                        [void]$postes.Add(@{ Poste = [string]$nomPoste; Rapport = $rapport })
+                        $nbPostes++
+                    }
+                }
+                if ($postes.Count -gt 0) {
+                    [void]$lignesCommande.Add(@{ Ligne = $suffix; Postes = $postes.ToArray() })
+                }
+            }
+        }
+        $resultat[[string]$commande.Key] = [pscustomobject]@{ SansMethode = $sansMethode; Lignes = $lignesCommande }
+        if ($sansMethode) {
+            Write-PlaniLog -Text ('  SOP ' + $compteur + '/' + $total + ' : ' + $commande.Numero + ' (' + $commande.Origine + ') : dossier methode introuvable') -ColorName 'Gold'
+        }
+        else {
+            Write-PlaniLog -Text ('  SOP ' + $compteur + '/' + $total + ' : ' + $commande.Numero + ' (' + $commande.Origine + ') : ' + $nbPostes + ' poste(s) avec SOP') -ColorName 'Blue'
+        }
+    }
+    return $resultat
+}
+
 function Get-PlaniProprietairesCellules {
     param(
         $Rows,
         [datetime]$Day,
         $VanMethode,
         $PostePaths,
-        $Noms
+        $Noms,
+        $CachePartage = $null
     )
 
     $authors = @{}
-    $cache = @{}
+    # Cache partage entre les lignes : dossiers deja lus (Dossiers) et tableaux PowerPoint deja construits (Tableaux).
+    if ($null -eq $CachePartage) { $CachePartage = @{} }
+    if (-not $CachePartage.ContainsKey('Dossiers')) { $CachePartage['Dossiers'] = @{} }
+    if (-not $CachePartage.ContainsKey('Tableaux')) { $CachePartage['Tableaux'] = @{} }
     $list = New-Object System.Collections.ArrayList
     foreach ($row in $Rows) {
         [void]$list.Add($row)
@@ -2204,50 +2539,11 @@ function Get-PlaniProprietairesCellules {
                 Write-PlaniLog -Text '    poste absent de postes.json' -ColorName 'Gold'
                 continue
             }
-            $names = New-Object System.Collections.Generic.List[string]
-            $seen = @{}
-            $dossiers = New-Object System.Collections.Generic.List[object]
-            foreach ($relative in @($PostePaths[$posteKey])) {
-                $folder = Get-PlaniDossierPoste -Methode $methode -RelativePath ([string]$relative)
-                if ([string]::IsNullOrWhiteSpace($folder)) {
-                    continue
-                }
-                if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
-                    Write-PlaniLog -Text ('    dossier introuvable : ' + $folder) -ColorName 'Gold'
-                    continue
-                }
-                Write-PlaniLog -Text ('    ' + $folder)
-                $fichierObjs = New-Object System.Collections.Generic.List[object]
-                foreach ($fichier in (Get-PlaniFichiersPptx -Folder $folder -Noms $Noms -Cache $cache)) {
-                    if ($null -eq $fichier -or [string]::IsNullOrWhiteSpace([string]$fichier.Nom)) {
-                        continue
-                    }
-                    $nom = [string]$fichier.Auteur
-                    [void]$fichierObjs.Add(@{ nom = [string]$fichier.Nom; auteur = $nom; chemin = [string]$fichier.Chemin })
-                    if (-not [string]::IsNullOrWhiteSpace($nom) -and -not $seen.ContainsKey($nom)) {
-                        $seen[$nom] = $true
-                        [void]$names.Add($nom)
-                    }
-                    Write-PlaniLog -Text ('      ' + [string]$fichier.Nom + '  -  ' + $nom)
-                }
-                if ($fichierObjs.Count -eq 0) {
-                    Write-PlaniLog -Text '      aucun pptx' -ColorName 'Gold'
-                }
-                if ($fichierObjs.Count -gt 0) {
-                    [void]$dossiers.Add(@{ dossier = $folder; fichiers = $fichierObjs.ToArray() })
-                }
-            }
-            if ($names.Count -gt 0) {
-                Write-PlaniLog -Text ('    auteurs : ' + ($names -join ', ')) -ColorName 'Green'
+            $rapportPoste = Get-PlaniTableauPoste -Methode $methode -Relatives @($PostePaths[$posteKey]) -Noms $Noms -CachePartage $CachePartage -Detail
+            if ($null -ne $rapportPoste) {
                 $authors[$van.Trim().ToLowerInvariant() + '|' + $posteKey] = [pscustomobject]@{
-                    Auteurs = ($names -join ', ')
-                    Rapport = @{
-                        van = $van.Trim()
-                        poste = [string]$labels[$poste]
-                        commande = ''
-                        auteurs = ($names -join ', ')
-                        dossiers = $dossiers.ToArray()
-                    }
+                    Auteurs = [string]$rapportPoste['auteurs']
+                    Rapport = $rapportPoste
                 }
             }
         }
@@ -2316,7 +2612,6 @@ function New-PlaniLigneTable {
         [void]$head.Append('<th>' + (ConvertTo-PlaniHtmlText $label) + '</th>')
     }
 
-    $rapports = @{}
     $body = New-Object System.Text.StringBuilder
     for ($rowIndex = 1; $rowIndex -lt $tractionList.Count; $rowIndex++) {
         $row = @($tractionList[$rowIndex])
@@ -2436,12 +2731,9 @@ function New-PlaniLigneTable {
                         $rapport = $info.Rapport
                     }
                     if ($null -ne $rapport) {
-                        $rapportId = 'r' + $rowIndex + 'p' + $poste
-                        $dataAttr = ' data-rapport="' + $rapportId + '" data-zone="' + (ConvertTo-PlaniHtmlText $Ligne) + '"'
-                        if (-not [string]::IsNullOrWhiteSpace($numero)) {
-                            $rapport['commande'] = $numero
-                        }
-                        $rapports[$rapportId] = $rapport
+                        $rapportId = [string]$rapport['id']
+                        $dataAttr = ' data-rapport="' + $rapportId + '"'
+                        $script:PlaniRapportsGlobaux[$rapportId] = $rapport
                     }
                 }
             }
@@ -2453,27 +2745,73 @@ function New-PlaniLigneTable {
         [void]$body.Append('<tr><td colspan="18">Aucune commande pour la date precedente, le jour ou les deux dates suivantes.</td></tr>')
     }
 
-    $rapportJson = '{}'
-    if ($rapports.Count -gt 0) {
-        $parts = New-Object System.Collections.Generic.List[string]
-        foreach ($rapportId in @($rapports.Keys)) {
-            $rapport = $rapports[$rapportId]
-            $dossiersJson = New-Object System.Collections.Generic.List[string]
-            foreach ($dossier in @($rapport['dossiers'])) {
-                $fichiersJson = New-Object System.Collections.Generic.List[string]
-                foreach ($fichier in @($dossier['fichiers'])) {
-                    [void]$fichiersJson.Add('{"nom":' + (ConvertTo-PlaniJsonText ([string]$fichier['nom'])) + ',"auteur":' + (ConvertTo-PlaniJsonText ([string]$fichier['auteur'])) + ',"chemin":' + (ConvertTo-PlaniJsonText ([string]$fichier['chemin'])) + '}')
-                }
-                [void]$dossiersJson.Add('{"dossier":' + (ConvertTo-PlaniJsonText ([string]$dossier['dossier'])) + ',"fichiers":[' + ($fichiersJson -join ',') + ']}')
-            }
-            $entry = '{"van":' + (ConvertTo-PlaniJsonText ([string]$rapport['van'])) + ',"poste":' + (ConvertTo-PlaniJsonText ([string]$rapport['poste'])) + ',"commande":' + (ConvertTo-PlaniJsonText ([string]$rapport['commande'])) + ',"auteurs":' + (ConvertTo-PlaniJsonText ([string]$rapport['auteurs'])) + ',"dossiers":[' + ($dossiersJson -join ',') + ']}'
-            [void]$parts.Add((ConvertTo-PlaniJsonText ([string]$rapportId)) + ':' + $entry)
-        }
-        $rapportJson = '{' + ($parts -join ',') + '}'
-    }
     $zoneId = 'rapport-' + $Ligne
 
-    return '<div class="wrap"><div class="grille"><table><thead><tr>' + $head.ToString() + '</tr></thead><tbody>' + $body.ToString() + '</tbody></table></div><section class="rapport" id="' + $zoneId + '"><p class="vide">Cliquez sur une cellule pour afficher la commande.</p></section></div><script type="application/json" class="rapports-data" data-zone="' + $Ligne + '">' + $rapportJson + '</script>'
+    return '<div class="wrap"><div class="grille"><table><thead><tr>' + $head.ToString() + '</tr></thead><tbody>' + $body.ToString() + '</tbody></table></div><section class="rapport" id="' + $zoneId + '"><p class="vide">Cliquez sur une cellule pour afficher la commande.</p></section></div>'
+}
+
+function ConvertTo-PlaniRapportsJson {
+    # Tableaux PowerPoint / Auteur de la page, une seule fois chacun : { "p1": { "dossiers": [ { "dossier": ..., "fichiers": [ { "nom": ..., "auteur": ..., "date": ... } ] } ] } }
+    # Le chemin d'un fichier (dossier + \ + nom) n'est ecrit que s'il differe de cette forme.
+    param($Rapports)
+
+    if ($null -eq $Rapports -or $Rapports.Count -eq 0) {
+        return '{}'
+    }
+    $parts = New-Object System.Collections.Generic.List[string]
+    foreach ($rapportId in @($Rapports.Keys | Sort-Object)) {
+        $rapport = $Rapports[$rapportId]
+        $dossiersJson = New-Object System.Collections.Generic.List[string]
+        foreach ($dossier in @($rapport['dossiers'])) {
+            $dossierTexte = [string]$dossier['dossier']
+            $fichiersJson = New-Object System.Collections.Generic.List[string]
+            foreach ($fichier in @($dossier['fichiers'])) {
+                $item = '{"nom":' + (ConvertTo-PlaniJsonText ([string]$fichier['nom'])) + ',"auteur":' + (ConvertTo-PlaniJsonText ([string]$fichier['auteur'])) + ',"date":' + (ConvertTo-PlaniJsonText ([string]$fichier['date']))
+                $attendu = $dossierTexte.TrimEnd('\') + '\' + [string]$fichier['nom']
+                if (-not ([string]$fichier['chemin']).Equals($attendu, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $item += ',"chemin":' + (ConvertTo-PlaniJsonText ([string]$fichier['chemin']))
+                }
+                [void]$fichiersJson.Add($item + '}')
+            }
+            [void]$dossiersJson.Add('{"dossier":' + (ConvertTo-PlaniJsonText $dossierTexte) + ',"fichiers":[' + ($fichiersJson -join ',') + ']}')
+        }
+        [void]$parts.Add((ConvertTo-PlaniJsonText ([string]$rapportId)) + ':{"dossiers":[' + ($dossiersJson -join ',') + ']}')
+    }
+    return '{' + ($parts -join ',') + '}'
+}
+
+function ConvertTo-PlaniSopJson {
+    # SOP par commande : { "periode": { depuis, jusqua }, "commandes": { "<cle>": { "lignes": [ { "ligne": "EG0", "postes": [ ["Poste 8", "p3"], ... ] } ], "sansMethode": true } } }
+    # Les tableaux (identifiants p1, p2...) sont ajoutes au registre commun de la page.
+    param($SopParCommande, $Periode)
+
+    $depuis = 0
+    $jusqua = 0
+    if ($null -ne $Periode) {
+        $depuis = [int]$Periode.Depuis
+        $jusqua = [int]$Periode.Jusqua
+    }
+    $parts = New-Object System.Collections.Generic.List[string]
+    if ($null -ne $SopParCommande) {
+        foreach ($key in @($SopParCommande.Keys | Sort-Object)) {
+            $entree = $SopParCommande[$key]
+            $lignesJson = New-Object System.Collections.Generic.List[string]
+            foreach ($ligne in $entree.Lignes) {
+                $postesJson = New-Object System.Collections.Generic.List[string]
+                foreach ($poste in @($ligne['Postes'])) {
+                    $rapport = $poste['Rapport']
+                    $id = [string]$rapport['id']
+                    $script:PlaniRapportsGlobaux[$id] = $rapport
+                    [void]$postesJson.Add('[' + (ConvertTo-PlaniJsonText ([string]$poste['Poste'])) + ',' + (ConvertTo-PlaniJsonText $id) + ']')
+                }
+                [void]$lignesJson.Add('{"ligne":' + (ConvertTo-PlaniJsonText ([string]$ligne['Ligne'])) + ',"postes":[' + ($postesJson -join ',') + ']}')
+            }
+            $sans = ''
+            if ($entree.SansMethode) { $sans = ',"sansMethode":true' }
+            [void]$parts.Add((ConvertTo-PlaniJsonText ([string]$key)) + ':{"lignes":[' + ($lignesJson -join ',') + ']' + $sans + '}')
+        }
+    }
+    return '{"periode":{"depuis":' + $depuis + ',"jusqua":' + $jusqua + '},"commandes":{' + ($parts -join ',') + '}}'
 }
 
 function ConvertTo-PlaniLiaisonJson {
@@ -2877,10 +3215,13 @@ function New-PlaniProdHtml {
         $Resumes,
         [string]$LogoDataUri = '',
         [string]$EchangeLogoDataUri = '',
-        [string]$PlansDir = ''
+        [string]$PlansDir = '',
+        $SopParCommande = $null,
+        $SopPeriode = $null
     )
 
     $script:PlaniCommandesAffichees.Clear()
+    $script:PlaniRapportsGlobaux = @{}
     $logoHtml = ''
     $faviconHtml = ''
     if (-not [string]::IsNullOrWhiteSpace($LogoDataUri)) {
@@ -2938,6 +3279,9 @@ function New-PlaniProdHtml {
         }
         [void]$panels.Append('</section>')
     }
+
+    $sopJson = ConvertTo-PlaniSopJson -SopParCommande $SopParCommande -Periode $SopPeriode
+    $rapportsJson = ConvertTo-PlaniRapportsJson $script:PlaniRapportsGlobaux
 
     $html = @"
 <!DOCTYPE html>
@@ -3003,6 +3347,7 @@ td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
 .rapport table { width: 100%; margin: 0; }
 .rapport th { position: static; }
 .rapport td { cursor: default; white-space: normal; }
+.rapport td.date-modif { white-space: nowrap; width: 1%; }
 .rapport a { color: #1f4e5f; cursor: pointer; }
 .rapport tr.dossier td { background: #f4efe6; color: #5c6b73; font-size: 12px; word-break: break-all; }
 .rapport .vide { margin: 0; color: #5c6b73; }
@@ -3011,6 +3356,11 @@ td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
 .suivi a { color: #1f4e5f; }
 .suivi h3 { margin: 8px 0 4px; font-size: 13px; }
 .suivi table.plans { margin: 2px 0 0; }
+.explo { margin: 0 0 12px; border: 1px solid #1f4e5f; background: #fff; padding: 8px 12px; }
+.explo h3 { margin: 0 0 6px; font-size: 13px; }
+.explo .choix { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 0 0 8px; font-size: 13px; }
+.explo select { font: inherit; font-size: 13px; padding: 2px 4px; }
+.explo .explo-resultat table { margin-top: 4px; }
 .rapport table.liaison { margin-top: 14px; }
 .rapport table.liaison td { color: #1c2830; }
 .rapport table.liaison td.niveau { width: 4%; text-align: center; }
@@ -3061,6 +3411,8 @@ $logoHtml<div>
 $($tabs.ToString())
 </div>
 $($panels.ToString())
+<script type="application/json" id="rapports-data">$rapportsJson</script>
+<script type="application/json" id="sop-data">$sopJson</script>
 <script type="application/json" id="liaison-data">$liaisonJson</script>
 <script type="application/json" id="suivi-data">$suiviJson</script>
 <script type="application/json" id="plans-config">$plansConfigJson</script>
@@ -3158,19 +3510,10 @@ $($panels.ToString())
   }
 
   var rapports = {};
-  var blocks = document.querySelectorAll('script.rapports-data');
-  for (var b = 0; b < blocks.length; b++) {
-    try {
-      var parsed = JSON.parse(blocks[b].textContent || '{}');
-      for (var key in parsed) {
-        if (Object.prototype.hasOwnProperty.call(parsed, key)) {
-          parsed[key].zone = blocks[b].getAttribute('data-zone');
-          rapports[key] = parsed[key];
-        }
-      }
-    } catch (ignore) {}
+  var rapportsNode = document.getElementById('rapports-data');
+  if (rapportsNode) {
+    try { rapports = JSON.parse(rapportsNode.textContent || '{}'); } catch (ignoreRapports) {}
   }
-
   var actif = null;
   var pistes = [];
   function vider(zone) {
@@ -3494,8 +3837,179 @@ $($panels.ToString())
     }
     if (count) zone.appendChild(cadre);
   }
-  function afficher(cell) {
-    var zone = zoneDe(cell);
+  function nouvelleTablePowerPoint(sansEntete) {
+    var table = document.createElement('table');
+    if (!sansEntete) {
+      var head = document.createElement('thead');
+      var headRow = document.createElement('tr');
+      ['SOP', 'Auteur', 'Date modif'].forEach(function (label) {
+        var th = document.createElement('th');
+        th.textContent = label;
+        headRow.appendChild(th);
+      });
+      head.appendChild(headRow);
+      table.appendChild(head);
+    }
+    table.appendChild(document.createElement('tbody'));
+    return table;
+  }
+  function ajouterLignesPowerPoint(body, dossiers) {
+    var liste = dossiers || [];
+    for (var d = 0; d < liste.length; d++) {
+      var chemin = document.createElement('tr');
+      chemin.className = 'dossier';
+      var cheminCell = document.createElement('td');
+      cheminCell.colSpan = 3;
+      cheminCell.textContent = liste[d].dossier || '';
+      chemin.appendChild(cheminCell);
+      body.appendChild(chemin);
+      var fichiers = liste[d].fichiers || [];
+      for (var f = 0; f < fichiers.length; f++) {
+        var ligne = document.createElement('tr');
+        var nom = document.createElement('td');
+        var lien = document.createElement('a');
+        lien.textContent = fichiers[f].nom || '';
+        var cheminFichier = fichiers[f].chemin || (String(liste[d].dossier || '').replace(/[\\\/]+$/, '') + '\\' + (fichiers[f].nom || ''));
+        var cible = hrefFichier(cheminFichier);
+        if (cible) lien.href = cible;
+        nom.appendChild(lien);
+        var auteur = document.createElement('td');
+        auteur.textContent = fichiers[f].auteur || '';
+        var dateModif = document.createElement('td');
+        dateModif.className = 'date-modif';
+        dateModif.textContent = fichiers[f].date || '';
+        ligne.appendChild(nom);
+        ligne.appendChild(auteur);
+        ligne.appendChild(dateModif);
+        body.appendChild(ligne);
+      }
+    }
+  }
+  var choixExplo = { ligne: '', poste: '' };
+  var sopData = { periode: { depuis: 0, jusqua: 0 }, commandes: {} };
+  var sopNode = document.getElementById('sop-data');
+  if (sopNode) {
+    try { sopData = JSON.parse(sopNode.textContent || '{}'); } catch (ignoreSop) {}
+  }
+  function sopDeCommande(numero) {
+    var bits = String(numero || '').split(',');
+    var trouve = false;
+    var sansMethode = true;
+    var lignes = [];
+    for (var i = 0; i < bits.length; i++) {
+      var entree = (sopData.commandes || {})[cleCommande(bits[i])];
+      if (!entree) continue;
+      trouve = true;
+      if (!entree.sansMethode) sansMethode = false;
+      var liste = entree.lignes || [];
+      for (var l = 0; l < liste.length; l++) {
+        var cible = null;
+        for (var k = 0; k < lignes.length; k++) {
+          if (lignes[k].ligne === liste[l].ligne) { cible = lignes[k]; break; }
+        }
+        if (!cible) { cible = { ligne: liste[l].ligne, postes: [] }; lignes.push(cible); }
+        var postes = liste[l].postes || [];
+        for (var p = 0; p < postes.length; p++) {
+          var existe = false;
+          for (var q = 0; q < cible.postes.length; q++) {
+            if (cible.postes[q][0] === postes[p][0] && cible.postes[q][1] === postes[p][1]) { existe = true; break; }
+          }
+          if (!existe) cible.postes.push(postes[p]);
+        }
+      }
+    }
+    return { trouve: trouve, sansMethode: trouve && sansMethode, lignes: lignes };
+  }
+  function ajouterExplorateur(zone, row) {
+    if (!row || !row.children || row.children.length < 3) return;
+    var numero = texte(row.children[2]);
+    if (!numero) return;
+    var sop = sopDeCommande(numero);
+    var cadre = document.createElement('div');
+    cadre.className = 'explo';
+    var titre = document.createElement('h3');
+    titre.textContent = 'SOP par poste';
+    cadre.appendChild(titre);
+    var periode = sopData.periode || {};
+    var message = '';
+    if (!sop.trouve) message = 'SOP non relevées pour cette commande : Entrée EL hors de la période J - ' + (periode.depuis || 0) + ' à J + ' + (periode.jusqua || 0) + ' (réglable dans Maj_Plani).';
+    else if (sop.sansMethode) message = 'Dossier méthode introuvable pour cette commande (VAN absent de la base commandes).';
+    else if (!sop.lignes.length) message = 'Aucune SOP trouvée pour cette commande.';
+    if (message) {
+      var aucune = document.createElement('p');
+      aucune.className = 'vide';
+      aucune.textContent = message;
+      cadre.appendChild(aucune);
+      zone.appendChild(cadre);
+      return;
+    }
+    var lignesCde = sop.lignes;
+    var choix = document.createElement('div');
+    choix.className = 'choix';
+    var labelLigne = document.createElement('label');
+    labelLigne.appendChild(document.createTextNode('Ligne '));
+    var selLigne = document.createElement('select');
+    var ligneVoulue = 0;
+    for (var l = 0; l < lignesCde.length; l++) {
+      var optLigne = document.createElement('option');
+      optLigne.value = String(l);
+      optLigne.textContent = lignesCde[l].ligne;
+      selLigne.appendChild(optLigne);
+      if (lignesCde[l].ligne === choixExplo.ligne) ligneVoulue = l;
+    }
+    selLigne.selectedIndex = ligneVoulue;
+    labelLigne.appendChild(selLigne);
+    var labelPoste = document.createElement('label');
+    labelPoste.appendChild(document.createTextNode('Poste '));
+    var selPoste = document.createElement('select');
+    labelPoste.appendChild(selPoste);
+    choix.appendChild(labelLigne);
+    choix.appendChild(labelPoste);
+    cadre.appendChild(choix);
+    var resultat = document.createElement('div');
+    resultat.className = 'explo-resultat';
+    cadre.appendChild(resultat);
+    function afficherResultat() {
+      vider(resultat);
+      var data = selPoste.options.length ? rapports[selPoste.value] : null;
+      if (!data || !data.dossiers || !data.dossiers.length) {
+        var vide = document.createElement('p');
+        vide.className = 'vide';
+        vide.textContent = 'Aucune SOP pour ce poste.';
+        resultat.appendChild(vide);
+        return;
+      }
+      var table = nouvelleTablePowerPoint(true);
+      ajouterLignesPowerPoint(table.tBodies[0], data.dossiers);
+      resultat.appendChild(table);
+    }
+    function remplirPostes() {
+      while (selPoste.firstChild) selPoste.removeChild(selPoste.firstChild);
+      var ligneChoisie = lignesCde[selLigne.selectedIndex];
+      var voulu = -1;
+      var postes = ligneChoisie ? ligneChoisie.postes : [];
+      for (var c = 0; c < postes.length; c++) {
+        var optPoste = document.createElement('option');
+        optPoste.value = postes[c][1];
+        optPoste.textContent = postes[c][0];
+        selPoste.appendChild(optPoste);
+        if (postes[c][0] === choixExplo.poste) voulu = c;
+      }
+      if (voulu >= 0) selPoste.selectedIndex = voulu;
+      afficherResultat();
+    }
+    selLigne.addEventListener('change', function () {
+      choixExplo.ligne = lignesCde[selLigne.selectedIndex].ligne;
+      remplirPostes();
+    });
+    selPoste.addEventListener('change', function () {
+      var option = selPoste.options[selPoste.selectedIndex];
+      choixExplo.poste = option ? option.textContent : '';
+      afficherResultat();
+    });
+    remplirPostes();
+    zone.appendChild(cadre);
+  }  function afficher(cell) {    var zone = zoneDe(cell);
     if (!zone) return;
     var index = baliser(cell);
     var row = cell.parentNode;
@@ -3512,54 +4026,21 @@ $($panels.ToString())
     champ(box, 'RM Elec', row.getAttribute('data-rmelec'));
     zone.appendChild(box);
     if (index < 4) ajouterSuivi(zone, row);
+    var filtreOuvertsActif = document.getElementById('filtre-ouverts');
+    if (zone.id === 'rapport-PILOT' && !(filtreOuvertsActif && filtreOuvertsActif.checked)) ajouterExplorateur(zone, row);
     var data = rapports[cell.getAttribute('data-rapport')];
     if (!data || !data.dossiers || !data.dossiers.length) {
       if (index >= 5) {
         var vide = document.createElement('p');
         vide.className = 'vide';
-        vide.textContent = 'Aucun PowerPoint pour ce poste.';
+        vide.textContent = 'Aucune SOP pour ce poste.';
         zone.appendChild(vide);
       }
       ajouterLiaisons(zone, row);
       return;
     }
-    var table = document.createElement('table');
-    var head = document.createElement('thead');
-    var headRow = document.createElement('tr');
-    ['PowerPoint', 'Auteur'].forEach(function (label) {
-      var th = document.createElement('th');
-      th.textContent = label;
-      headRow.appendChild(th);
-    });
-    head.appendChild(headRow);
-    table.appendChild(head);
-    var body = document.createElement('tbody');
-    var dossiers = data.dossiers || [];
-    for (var d = 0; d < dossiers.length; d++) {
-      var chemin = document.createElement('tr');
-      chemin.className = 'dossier';
-      var cheminCell = document.createElement('td');
-      cheminCell.colSpan = 2;
-      cheminCell.textContent = dossiers[d].dossier || '';
-      chemin.appendChild(cheminCell);
-      body.appendChild(chemin);
-      var fichiers = dossiers[d].fichiers || [];
-      for (var f = 0; f < fichiers.length; f++) {
-        var ligne = document.createElement('tr');
-        var nom = document.createElement('td');
-        var lien = document.createElement('a');
-        lien.textContent = fichiers[f].nom || '';
-        var cible = hrefFichier(fichiers[f].chemin);
-        if (cible) lien.href = cible;
-        nom.appendChild(lien);
-        var auteur = document.createElement('td');
-        auteur.textContent = fichiers[f].auteur || '';
-        ligne.appendChild(nom);
-        ligne.appendChild(auteur);
-        body.appendChild(ligne);
-      }
-    }
-    table.appendChild(body);
+    var table = nouvelleTablePowerPoint();
+    ajouterLignesPowerPoint(table.tBodies[0], data.dossiers);
     zone.appendChild(table);
     ajouterLiaisons(zone, row);
   }
@@ -4686,6 +5167,7 @@ function Invoke-PlaniMaj {
             $rowsBySuffix[$source.Suffix] = $rows
         }
         $lignes = New-Object System.Collections.Generic.List[object]
+        $cachePptx = New-PlaniCachePptx
         foreach ($suffix in @('EG0', 'EL0', 'NG0')) {
             $ready = $rowsBySuffix.ContainsKey($suffix)
             $lineRows = $null
@@ -4700,7 +5182,7 @@ function Invoke-PlaniMaj {
                     Write-PlaniLog -Text ($suffix + ' : ligne absente de postes.json') -ColorName 'Gold'
                 }
                 Write-PlaniLog -Text ('Ramasse ' + $suffix) -ColorName 'Blue'
-                $auteurs = Get-PlaniProprietairesCellules -Rows $lineRows -Day $day -VanMethode $vanMethode -PostePaths $lineMap -Noms $nomsPa
+                $auteurs = Get-PlaniProprietairesCellules -Rows $lineRows -Day $day -VanMethode $vanMethode -PostePaths $lineMap -Noms $nomsPa -CachePartage $cachePptx
                 $authorCount = 0
                 if ($null -ne $auteurs) {
                     $authorCount = @($auteurs.Keys).Count
@@ -4755,6 +5237,12 @@ function Invoke-PlaniMaj {
         $pilotCount = 0
         if ($null -ne $pilotRows) { $pilotCount = $pilotRows.Count }
         Write-PlaniLog -Text ('Pilot : ' + $pilotCount + ' commande(s) (entrée EL après J - 60, ou semaine de passage)') -ColorName 'Green'
+        $sopPeriode = Get-PlaniSopPeriode -Config $config
+        $sopCommandes = @(Get-PlaniSopCommandes -PilotRows $pilotRows -Lignes $lignes -CommandeParVp $commandeParVp -VanMethode $vanMethode -Day $day -Depuis $sopPeriode.Depuis -Jusqua $sopPeriode.Jusqua)
+        $sopPilot = @($sopCommandes | Where-Object { $_.Origine -eq 'Pilot' }).Count
+        Write-PlaniLog -Text ('SOP : Entrée EL de J - ' + $sopPeriode.Depuis + ' à J + ' + $sopPeriode.Jusqua + ' : ' + $sopPilot + ' commande(s) de Pilot sur ' + $pilotCount + ', plus ' + ($sopCommandes.Count - $sopPilot) + ' du planning des lignes') -ColorName 'Green'
+        $postesParLigne = Get-PlaniPostesParLigne -DataDir $dataDir -Lignes @('EG0', 'EL0', 'NG0')
+        $sopParCommande = Get-PlaniSopParCommande -Commandes $sopCommandes -PathPosteMap $pathPosteMap -PostesParLigne $postesParLigne -Noms $nomsPa -CachePartage $cachePptx
         $resumeCount = 0
         if ($null -ne $resumes) { $resumeCount = $resumes.Count }
         Write-PlaniLog -Text ('Résumés Suivi commandes : ' + $resumeCount) -ColorName 'Green'
@@ -4773,7 +5261,7 @@ function Invoke-PlaniMaj {
             Write-PlaniLog -Text 'Logo liaison intégré à la page.' -ColorName 'Green'
         }
         Write-PlaniLog -Text 'Ecriture du HTML...'
-        $html = New-PlaniProdHtml -CommandeParVp $commandeParVp -SuiveurParCommande $suiveurParCommande -Modeles $modeles -Lignes $lignes -Day $day -OpenCommandes $openCommandes -LiaisonItems $liaison.Items -PilotRows $pilotRows -Resumes $resumes -LogoDataUri $logoDataUri -EchangeLogoDataUri $echangeLogoUri -PlansDir (Resolve-PlaniPlansDir -Config $config -NonoRoot $nonoRoot)
+        $html = New-PlaniProdHtml -CommandeParVp $commandeParVp -SuiveurParCommande $suiveurParCommande -Modeles $modeles -Lignes $lignes -Day $day -OpenCommandes $openCommandes -LiaisonItems $liaison.Items -PilotRows $pilotRows -Resumes $resumes -LogoDataUri $logoDataUri -EchangeLogoDataUri $echangeLogoUri -PlansDir (Resolve-PlaniPlansDir -Config $config -NonoRoot $nonoRoot) -SopParCommande $sopParCommande -SopPeriode $sopPeriode
         $utf8 = New-Object System.Text.UTF8Encoding $true
         [System.IO.File]::WriteAllText($outputFile, $html, $utf8)
         Write-PlaniLog -Text ('Plani_prod.html ecrit : ' + $outputFile) -ColorName 'Green'

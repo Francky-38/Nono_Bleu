@@ -17,7 +17,7 @@ $form.Text = 'Maj_Plani'
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
-$form.ClientSize = New-Object System.Drawing.Size(760, 520)
+$form.ClientSize = New-Object System.Drawing.Size(760, 580)
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $form.BackColor = [System.Drawing.Color]::White
 
@@ -26,16 +26,57 @@ if (Test-Path -LiteralPath $iconPath -PathType Leaf) {
     $form.Icon = New-Object System.Drawing.Icon($iconPath)
 }
 
+# Periode (date d'Entree EL) des commandes de Pilot dont les SOP sont relevees : J - Depuis a J + Jusqua (_CONFIG\plani_prod.ps1).
+$sopPeriodeInitiale = [pscustomobject]@{ Depuis = 7; Jusqua = 14 }
+try {
+    $sopPeriodeInitiale = Get-PlaniSopPeriode -Config (Import-PlaniConfig -LiteralPath $configPath)
+}
+catch { }
+
+$sopLabel = New-Object System.Windows.Forms.Label
+$sopLabel.Text = 'SOP - Entrée EL : depuis J -'
+$sopLabel.AutoSize = $true
+$sopLabel.Location = New-Object System.Drawing.Point(16, 22)
+[void]$form.Controls.Add($sopLabel)
+
+$script:SopDepuisBox = New-Object System.Windows.Forms.NumericUpDown
+$script:SopDepuisBox.Minimum = 0
+$script:SopDepuisBox.Maximum = 3650
+$script:SopDepuisBox.Value = [int]$sopPeriodeInitiale.Depuis
+$script:SopDepuisBox.Size = New-Object System.Drawing.Size(60, 24)
+$script:SopDepuisBox.Location = New-Object System.Drawing.Point(184, 18)
+[void]$form.Controls.Add($script:SopDepuisBox)
+
+$sopJusquaLabel = New-Object System.Windows.Forms.Label
+$sopJusquaLabel.Text = 'jusqu''à J +'
+$sopJusquaLabel.AutoSize = $true
+$sopJusquaLabel.Location = New-Object System.Drawing.Point(258, 22)
+[void]$form.Controls.Add($sopJusquaLabel)
+
+$script:SopJusquaBox = New-Object System.Windows.Forms.NumericUpDown
+$script:SopJusquaBox.Minimum = 0
+$script:SopJusquaBox.Maximum = 3650
+$script:SopJusquaBox.Value = [int]$sopPeriodeInitiale.Jusqua
+$script:SopJusquaBox.Size = New-Object System.Drawing.Size(60, 24)
+$script:SopJusquaBox.Location = New-Object System.Drawing.Point(332, 18)
+[void]$form.Controls.Add($script:SopJusquaBox)
+
+$script:BuildButton = New-Object System.Windows.Forms.Button
+$script:BuildButton.Text = 'Construire Plani_prod'
+$script:BuildButton.Size = New-Object System.Drawing.Size(180, 28)
+$script:BuildButton.Location = New-Object System.Drawing.Point(564, 16)
+[void]$form.Controls.Add($script:BuildButton)
+
 $logLabel = New-Object System.Windows.Forms.Label
 $logLabel.Text = 'Journal :'
 $logLabel.AutoSize = $true
-$logLabel.Location = New-Object System.Drawing.Point(16, 16)
+$logLabel.Location = New-Object System.Drawing.Point(16, 58)
 [void]$form.Controls.Add($logLabel)
 
 $logBox = New-Object System.Windows.Forms.RichTextBox
 $logBox.ReadOnly = $true
-$logBox.Location = New-Object System.Drawing.Point(16, 38)
-$logBox.Size = New-Object System.Drawing.Size(728, 466)
+$logBox.Location = New-Object System.Drawing.Point(16, 80)
+$logBox.Size = New-Object System.Drawing.Size(728, 484)
 $logBox.Font = New-Object System.Drawing.Font('Consolas', 9)
 $logBox.BackColor = [System.Drawing.Color]::White
 $logBox.BorderStyle = 'FixedSingle'
@@ -129,11 +170,24 @@ function Copy-PlaniToStandaloneProject {
     Write-PlaniLog -Text ('Projet Plani_prod : ' + $copied + '/' + $files.Count + ' fichier(s) copié(s) vers ' + $target) -ColorName 'Green'
 }
 
-$form.Add_Shown({
-    if (-not $script:PlaniAutoClose) { [Nono.PlaniWindow]::Reveal($form.Handle) }
+function Invoke-PlaniConstruction {
+    # Enregistre la periode SOP dans _CONFIG, copie vers le projet autonome Plani_prod, puis construit Plani_prod.html.
     $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+    $script:BuildButton.Enabled = $false
+    $script:SopDepuisBox.Enabled = $false
+    $script:SopJusquaBox.Enabled = $false
     try {
         if ($null -ne $script:PlaniLogBox) { $script:PlaniLogBox.Clear() }
+        if (-not $script:PlaniAutoClose) {
+            try {
+                $valeurs = [ordered]@{ SopDepuisJ = [int]$script:SopDepuisBox.Value; SopJusquaJ = [int]$script:SopJusquaBox.Value }
+                $ecrits = Save-PlaniConfigValues -ConfigPath $configPath -Values $valeurs
+                Write-PlaniLog -Text ('SOP : période J - ' + $valeurs.SopDepuisJ + ' à J + ' + $valeurs.SopJusquaJ + ' enregistrée dans _CONFIG (profil actif : ' + (@($ecrits) -join ', ') + ').') -ColorName 'Green'
+            }
+            catch {
+                Write-PlaniLog -Text ('AVERTISSEMENT : période SOP non enregistrée : ' + $_.Exception.Message) -ColorName 'Gold'
+            }
+        }
         try {
             $copyConfig = Import-PlaniConfig -LiteralPath $configPath
             Copy-PlaniToStandaloneProject -Config $copyConfig -NonoRoot $nonoRoot
@@ -146,8 +200,23 @@ $form.Add_Shown({
     finally {
         if (-not $form.IsDisposed) {
             $form.Cursor = [System.Windows.Forms.Cursors]::Default
+            $script:BuildButton.Enabled = $true
+            $script:SopDepuisBox.Enabled = $true
+            $script:SopJusquaBox.Enabled = $true
             if ($script:PlaniAutoClose) { $form.Close() }
         }
+    }
+}
+
+$script:BuildButton.Add_Click({ Invoke-PlaniConstruction })
+$form.Add_Shown({
+    if (-not $script:PlaniAutoClose) {
+        [Nono.PlaniWindow]::Reveal($form.Handle)
+        Write-PlaniLog -Text 'Réglez la période SOP puis cliquez sur « Construire Plani_prod ».' -ColorName 'Blue'
+    }
+    else {
+        # Mode automatique (Planificateur) : construction immediate avec les valeurs de _CONFIG.
+        Invoke-PlaniConstruction
     }
 })
 [void]$form.ShowDialog()

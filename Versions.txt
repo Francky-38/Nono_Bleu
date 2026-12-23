@@ -1,3 +1,7 @@
+V386 - Plani_prod : SOP relevees aussi pour les commandes de Pilot (tous les postes des lignes EG0, EL0, NG0), limitees par une periode d'Entree EL J-n a J+m reglable dans Maj_Plani (SopDepuisJ / SopJusquaJ dans _CONFIG, ecrites dans le profil actif uniquement) ; Maj_Plani : champs periode et bouton Construire Plani_prod
+V385 - Plani_prod : tableaux PowerPoint renommes SOP, colonne Date modif ajoutee, titre Pilot 'SOP par poste' et tableau Pilot sans entete
+V384 - Plani_prod : liste des PowerPoint lue une seule fois par commande (cache partage entre les VAN et les lignes), tableaux stockes une seule fois dans la page et references par les cellules, Pilot sans mention des VAN
+V383 - Plani_prod : onglet Pilot, sans le filtre des points ouverts, cadre Ligne puis Poste avec le tableau PowerPoint/Auteur correspondant ; correction des identifiants de rapports qui se melangeaient entre EL0, NG0 et EG0
 V382 - IHM_NONO : logo Lunette reduit (20 px de haut au lieu de 30, centre sur la ligne du bouton Configuration profils)
 V381 - Lunette : position aleatoire des lunettes a chaque affichage (ecran principal, marge de 8 px, place du compte a rebours reservee)
 V380 - Lunette : 20 images aleatoires, affichage alpha 32 bits, bouton × / clic droit / Echap pour fermer sans decompte

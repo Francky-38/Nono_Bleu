@@ -12,7 +12,7 @@ $Config = @{
     PilotagePath     = 'https://ivecogroup.sharepoint.com/sites/INDICATEURSPilotages/Documents partages/Rédacteurs technique/SAISIE_Pilotages.xlsm'
     CidPath          = 'X:\PUBLIC\FAB\AIDE_BUS\ZZZ SUIVI AGO\Pilotage CID 2026\SUIVI des CID 2026 .xlsm'
     ExportClientPath = 'X:\PUBLIC\ICT\Event Extraction\ExportClient.csv'
-    FtListe          = @('740110','700110')
+    FtListe          = @('740110','726090','705080','700110')
     ZipPath          = 'C:\Users\F88109A\OneDrive - Iveco Group\Documents\Dev\Nono_bleu\_DATA\commandes-db.zip'
 }
 

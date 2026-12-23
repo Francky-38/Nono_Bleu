@@ -15,7 +15,7 @@ $Config = @{
     PilotagePath     = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données intranet\test_pilotage.xlsm'
     CidPath          = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données sur serveur X\AIDE BUS\ZZZ SUIVI AGO\Pilotage CID 2026\SUIVI des CID 2026 .xlsm'
     ExportClientPath = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données sur serveur X\ICT\Event Extraction\ExportClient.csv'
-    FtListe          = @('740110','700110')
+    FtListe          = @('740110','726090','705080','700110')
     ZipPath          = (Join-Path $ProjectsRoot '_DATA\commandes-db.zip')
 }
 
