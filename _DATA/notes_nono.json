@@ -1,0 +1,20 @@
+﻿{
+    "Points":  [
+                   {
+                       "Date":  "26/12/2026 17:28",
+                       "Texte":  "Mettre les Modèles, portes et couleur en 3D"
+                   },
+                   {
+                       "Date":  "26/12/2026 18:36",
+                       "Texte":  "Fic étude, Vérifier si on a tjs des coches si un seul marché"
+                   },
+                   {
+                       "Date":  "26/12/2026 18:39",
+                       "Texte":  "Vérifier temps de traitement et taille Plani_prod en fonction de la plage de ramasse"
+                   },
+                   {
+                       "Date":  "26/12/2026 18:45",
+                       "Texte":  "Comment on sait si les portes sont batentes ou coulissantes"
+                   }
+               ]
+}
