@@ -471,6 +471,22 @@ function Start-IhmLunette {
     }
 }
 
+function Start-IhmNotes {
+    # Lance Notes NONO (ou ramene sa fenetre si deja ouverte). Elle se ferme avec IHM_NONO (-ParentPid).
+    $notesScript = Join-Path $script:NonoRoot 'Notes\Show-NotesGui.ps1'
+    if (-not (Test-Path -LiteralPath $notesScript -PathType Leaf)) {
+        [System.Windows.Forms.MessageBox]::Show(('Notes NONO introuvable :' + [Environment]::NewLine + $notesScript), 'IHM_NONO', 'OK', 'Warning') | Out-Null
+        return
+    }
+    try {
+        $argumentString = '-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "{0}" -ParentPid {1}' -f $notesScript, $PID
+        Start-Process -FilePath 'powershell.exe' -WorkingDirectory (Split-Path -Parent $notesScript) -WindowStyle Hidden -ArgumentList $argumentString | Out-Null
+    }
+    catch {
+        [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'IHM_NONO', 'OK', 'Error') | Out-Null
+    }
+}
+
 function Start-IhmPlanificateur {
     # Lance le Planificateur (ou ramene sa fenetre si deja ouvert). Il se ferme avec IHM_NONO (-ParentPid).
     param([switch]$Minimized)
@@ -1000,10 +1016,29 @@ while ($i -lt $entries.Count) {
     if (-not (Test-Path -LiteralPath $lunetteLogoPath -PathType Leaf)) {
         $lunetteLogoPath = Join-Path $script:NonoRoot 'Lunette\lunette.png'
     }
+    $notesLogoPath = Join-Path $PSScriptRoot 'IconNotes.png'
     $planifLogo = $null
     $lunetteLogo = $null
+    $notesLogo = $null
     $logoGap = 6
     $logosWidth = 0
+    if ([string]$entry.Title -eq 'Configuration profils' -and (Test-Path -LiteralPath $notesLogoPath -PathType Leaf)) {
+        # Logo Notes NONO entre le bouton et le logo Lunette : un peu plus petit que le Planificateur (26 px au lieu de 30), centre sur la ligne du bouton.
+        $notesHeight = 26
+        $loadedNotes = [System.Drawing.Image]::FromFile($notesLogoPath)
+        $notesBitmap = New-Object System.Drawing.Bitmap($loadedNotes)
+        $notesWidth = [int][Math]::Round($notesHeight * $loadedNotes.Width / $loadedNotes.Height)
+        $loadedNotes.Dispose()
+        $notesLogo = New-Object System.Windows.Forms.PictureBox
+        $notesLogo.Size = New-Object System.Drawing.Size($notesWidth, $notesHeight)
+        $notesLogo.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
+        $notesLogo.BackColor = $form.BackColor
+        $notesLogo.Image = $notesBitmap
+        $notesLogo.Cursor = [System.Windows.Forms.Cursors]::Hand
+        $toolTip.SetToolTip($notesLogo, ('Notes NONO : prise de notes (clic : ouvrir la fen' + [char]234 + 'tre)'))
+        $notesLogo.Add_Click({ Start-IhmNotes })
+        $logosWidth += $logoGap + $notesWidth
+    }
     if ([string]$entry.Title -eq 'Configuration profils' -and (Test-Path -LiteralPath $lunetteLogoPath -PathType Leaf)) {
         # Logo entre le bouton et le Planificateur : les deux tiers de la hauteur du logo Planificateur (30 px), centre sur la ligne du bouton.
         $lunetteHeight = 20
@@ -1042,6 +1077,11 @@ while ($i -lt $entries.Count) {
     $button = New-IhmNonoToolButton -Entry $entry -X 2 -Y $y -Width $toolWidth
     [void]$panel.Controls.Add($button)
     $logoX = 2 + $toolWidth + $logoGap
+    if ($null -ne $notesLogo) {
+        $notesLogo.Location = New-Object System.Drawing.Point($logoX, ($y + [int][Math]::Round((30 - $notesLogo.Height) / 2)))
+        [void]$panel.Controls.Add($notesLogo)
+        $logoX = $notesLogo.Right + $logoGap
+    }
     if ($null -ne $lunetteLogo) {
         $lunetteLogo.Location = New-Object System.Drawing.Point($logoX, ($y + [int][Math]::Round((30 - $lunetteLogo.Height) / 2)))
         [void]$panel.Controls.Add($lunetteLogo)

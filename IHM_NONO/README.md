@@ -20,7 +20,7 @@ Au lancement, l'IHM lit `_CONFIG\profils_utilisateurs.ps1` (nom d'utilisateur Wi
 
 ## Outils (ordre d'affichage)
 
-1. Configuration profils (`Show-ConfigProfileGui`), suivi du logo lunettes (`Lunette\lunette-fond-transparent.png`) puis du logo `IconPlanif.png` (calendrier et sablier). Un clic sur les lunettes ouvre **Lunette** (`Lunette\Show-LunetteGui.ps1`, voir son README) : rappel visuel, une seule instance, fermee avec l'IHM. Un clic sur le calendrier ouvre le **Planificateur** (Planificateur\Show-PlanificateurGui.ps1, voir son README), lance aussi reduit au demarrage de l'IHM et ferme avec elle ; il execute Drainer Commandes a 7h30 et Maj_Plani a 8h00 et 14h00, sans le Planificateur de taches Windows
+1. Configuration profils (`Show-ConfigProfileGui`), suivi du logo carnet `IconNotes.png` (ouvre **Notes NONO**, `Notes\Show-NotesGui.ps1`, voir son README : liste de points enregistres dans `_DATA\notes_nono.json`), du logo lunettes (`Lunette\lunette-fond-transparent.png`) puis du logo `IconPlanif.png` (calendrier et sablier). Un clic sur les lunettes ouvre **Lunette** (`Lunette\Show-LunetteGui.ps1`, voir son README) : rappel visuel, une seule instance, fermee avec l'IHM. Un clic sur le calendrier ouvre le **Planificateur** (Planificateur\Show-PlanificateurGui.ps1, voir son README), lance aussi reduit au demarrage de l'IHM et ferme avec elle ; il execute Drainer Commandes a 7h30 et Maj_Plani a 8h00 et 14h00, sans le Planificateur de taches Windows
 2. Drainer
 3. Suivi commandes
 4. boost_export *(groupe Préparation_export)*

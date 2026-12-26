@@ -3202,6 +3202,24 @@ function Get-PlaniLogoDataUri {
     return ''
 }
 
+function Get-PlaniMeteoJson {
+    # Meteo du jour a Annonay (Open-Meteo, sans cle), embarquee dans la page comme valeur de secours ; 'null' si indisponible.
+    $url = 'https://api.open-meteo.com/v1/forecast?latitude=45.2394&longitude=4.6706&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max&timezone=Europe%2FParis&forecast_days=1'
+    try {
+        try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
+        $reponse = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 8
+        $texte = [System.Text.Encoding]::UTF8.GetString($reponse.RawContentStream.ToArray()).Trim()
+        $json = $texte | ConvertFrom-Json
+        if ($null -eq $json -or $null -eq $json.current) { return 'null' }
+        Write-PlaniLog -Text 'Météo d''Annonay intégrée à la page.' -ColorName 'Green'
+        return ($texte -replace '<', '\u003c')
+    }
+    catch {
+        Write-PlaniLog -Text ('Météo d''Annonay indisponible : ' + $_.Exception.Message) -ColorName 'Gold'
+        return 'null'
+    }
+}
+
 function New-PlaniProdHtml {
     param(
         $CommandeParVp,
@@ -3223,10 +3241,12 @@ function New-PlaniProdHtml {
     $script:PlaniCommandesAffichees.Clear()
     $script:PlaniRapportsGlobaux = @{}
     $logoHtml = ''
+    $h1Title = ' title="R&eacute;alis&eacute; par Franck Ginhoux"'
     $faviconHtml = ''
     if (-not [string]::IsNullOrWhiteSpace($LogoDataUri)) {
         $faviconHtml = '<link rel="icon" href="' + $LogoDataUri + '">'
-        $logoHtml = '<img class="logo" alt="Logo" src="' + $LogoDataUri + '">' + "`n"
+        $logoHtml = '<img class="logo" alt="Logo" title="R&eacute;alis&eacute; par Franck Ginhoux" src="' + $LogoDataUri + '">' + "`n"
+        $h1Title = ''
     }
     $culture = [cultureinfo]::GetCultureInfo('fr-FR')
     $title = $Day.ToString('dddd d MMMM yyyy', $culture)
@@ -3282,6 +3302,7 @@ function New-PlaniProdHtml {
 
     $sopJson = ConvertTo-PlaniSopJson -SopParCommande $SopParCommande -Periode $SopPeriode
     $rapportsJson = ConvertTo-PlaniRapportsJson $script:PlaniRapportsGlobaux
+    $meteoJson = Get-PlaniMeteoJson
 
     $html = @"
 <!DOCTYPE html>
@@ -3389,21 +3410,19 @@ table.pilot-stats td.sel { outline: 2px solid #1f4e5f; outline-offset: -2px; bac
 table.pilot-stats tr.total td { border-top: 2px solid #1f4e5f; }
 #ligne-PILOT .grille th input.filtre-col { display: block; box-sizing: border-box; width: 100%; min-width: 0; margin: 3px 0 0; padding: 0 3px; height: 16px; border: 1px solid #c5d0d4; border-radius: 2px; background: #fff; color: #1c2830; font-family: Segoe UI, sans-serif; font-size: 11px; font-weight: 400; line-height: 14px; }
 #ligne-PILOT .rapport { width: 100%; }
-body.noel h1 .sapin { position: relative; display: inline-block; margin-right: 0.35em; line-height: 1; cursor: pointer; }
-body.noel h1 .sapin.allume { filter: drop-shadow(0 0 3px #ffe08a) drop-shadow(0 0 8px rgba(255, 176, 46, 0.9)); }
-body.noel h1 .sapin .lumiere { position: absolute; width: 3px; height: 3px; border-radius: 50%; pointer-events: none; box-shadow: 0 0 4px 1px currentColor; animation: sapin-scintille 0.85s ease-in-out infinite alternate; }
-@keyframes sapin-scintille { from { opacity: 0.25; transform: scale(0.65); } to { opacity: 1; transform: scale(1.2); } }
-body.noel h1 .pere-noel { position: relative; display: inline-block; margin-left: 0.35em; line-height: 1; cursor: pointer; }
-.larme-scene { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 80; }
-.larme { position: absolute; width: 5px; height: 7px; pointer-events: none; animation: larme-tombe 1.8s cubic-bezier(0.32, 0.02, 0.68, 0.28) forwards; }
-@keyframes larme-tombe { 0% { opacity: 0; transform: translateY(0) scale(0.7); } 5% { opacity: 0.95; transform: translateY(0) scale(1); } 100% { opacity: 0.95; transform: translateY(var(--chute)); } }
-@media (prefers-reduced-motion: reduce) { body.noel h1 .sapin .lumiere { animation: none; opacity: 0.9; } .larme { animation-duration: 0.7s; } }
+p.jour[title] { cursor: help; }
+h1 .galette { position: relative; display: inline-block; vertical-align: middle; margin-right: 0.3em; line-height: 1; cursor: pointer; }
+h1 .galette svg { display: block; }
+h1 .galette .couronne { position: absolute; left: 50%; bottom: 55%; width: 0.95em; margin-left: -0.475em; pointer-events: none; transform-origin: 50% 100%; animation: couronne-roi 2.8s ease-in-out forwards; }
+@keyframes couronne-roi { 0% { opacity: 0; transform: translateY(-18px) scale(0.7) rotate(-14deg); } 16% { opacity: 1; transform: translateY(0) scale(1.15) rotate(5deg); } 28% { opacity: 1; transform: translateY(0) scale(1) rotate(0); } 72% { opacity: 1; transform: translateY(0) scale(1) rotate(0); } 100% { opacity: 0; transform: translateY(-12px) scale(0.9) rotate(0); } }
+h1 .meteo { display: inline-block; vertical-align: middle; margin-left: 0.4em; line-height: 1; cursor: help; }
+@media (prefers-reduced-motion: reduce) { h1 .galette .couronne { animation-duration: 1.2s; } }
 </style>
 </head>
 <body>
 <div class="entete">
 $logoHtml<div>
-<h1 title="Réalisé par Franck Ginhoux">Planif Prod</h1>
+<h1$h1Title>Planif Prod</h1>
 <p class="jour" data-jour="$($Day.ToString('yyyy-MM-dd'))">Généré le $($title.Substring(0, 1).ToLower() + $title.Substring(1))</p>
 </div>
 </div>
@@ -3412,6 +3431,7 @@ $($tabs.ToString())
 </div>
 $($panels.ToString())
 <script type="application/json" id="rapports-data">$rapportsJson</script>
+<script type="application/json" id="meteo-data">$meteoJson</script>
 <script type="application/json" id="sop-data">$sopJson</script>
 <script type="application/json" id="liaison-data">$liaisonJson</script>
 <script type="application/json" id="suivi-data">$suiviJson</script>
@@ -4200,81 +4220,290 @@ $($panels.ToString())
       if (derniereCellulePilot && derniereCellulePilot.parentNode && derniereCellulePilot.parentNode.style.display !== 'none') afficher(derniereCellulePilot);
     });
   }
-  function decorerNoel() {
-    var now = new Date();
-    var periode = now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 6);
-    if (window.location.search.indexOf('noel=0') >= 0) periode = false;
-    if (window.location.search.indexOf('noel=1') >= 0) periode = true;
-    if (!periode) return;
-    document.body.className += (document.body.className ? ' ' : '') + 'noel';
-    var titre = document.querySelector('h1');
-    if (!titre || titre.querySelector('.pere-noel')) return;
-    var sapin = document.createElement('span');
-    sapin.className = 'sapin';
-    sapin.appendChild(document.createTextNode('\uD83C\uDF84'));
-    sapin.addEventListener('click', function (ev) {
-      if (ev.stopPropagation) ev.stopPropagation();
-      var allume = (' ' + sapin.className + ' ').indexOf(' allume ') >= 0;
-      var anciennes = sapin.querySelectorAll('.lumiere');
-      for (var i = anciennes.length - 1; i >= 0; i--) sapin.removeChild(anciennes[i]);
-      if (allume) {
-        sapin.className = 'sapin';
-        return;
-      }
-      sapin.className = 'sapin allume';
-      var spots = [
-        { l: '46%', t: '22%', c: '#ffe08a', d: '0s' },
-        { l: '30%', t: '42%', c: '#ffb703', d: '0.2s' },
-        { l: '62%', t: '40%', c: '#fff6d0', d: '0.35s' },
-        { l: '40%', t: '58%', c: '#ffd166', d: '0.1s' },
-        { l: '56%', t: '62%', c: '#fff', d: '0.45s' }
-      ];
-      for (var s = 0; s < spots.length; s++) {
-        var lum = document.createElement('span');
-        lum.className = 'lumiere';
-        lum.style.left = spots[s].l;
-        lum.style.top = spots[s].t;
-        lum.style.color = spots[s].c;
-        lum.style.background = spots[s].c;
-        lum.style.animationDelay = spots[s].d;
-        sapin.appendChild(lum);
-      }
-    });
-    titre.insertBefore(sapin, titre.firstChild);
-    var pere = document.createElement('span');
-    pere.className = 'pere-noel';
-    pere.appendChild(document.createTextNode('\uD83C\uDF85'));
-    pere.addEventListener('click', function (ev) {
-      if (ev.stopPropagation) ev.stopPropagation();
-      var rect = pere.getBoundingClientRect();
-      var largeur = 5;
-      var x = rect.left + rect.width * 0.617 - largeur / 2;
-      var y = rect.top + rect.height * 0.50;
-      var chute = Math.max(0, window.innerHeight - y - 1);
-      var scene = document.createElement('div');
-      scene.className = 'larme-scene';
-      var goutte = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      goutte.setAttribute('class', 'larme');
-      goutte.setAttribute('viewBox', '0 0 8 12');
-      goutte.setAttribute('aria-hidden', 'true');
-      goutte.style.left = x + 'px';
-      goutte.style.top = y + 'px';
-      goutte.style.setProperty('--chute', chute + 'px');
-      var forme = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      forme.setAttribute('d', 'M4 0.3C4 0.3 0.5 5.2 0.5 7.6a3.5 3.5 0 1 0 7 0C7.5 5.2 4 0.3 4 0.3z');
-      forme.setAttribute('fill', '#7eb6d4');
-      goutte.appendChild(forme);
-      scene.appendChild(goutte);
-      document.body.appendChild(scene);
-      var retirer = function () {
-        if (scene.parentNode) scene.parentNode.removeChild(scene);
-      };
-      goutte.addEventListener('animationend', retirer);
-      setTimeout(retirer, 2200);
-    });
-    titre.appendChild(pere);
+  var SAINTS_FR = [
+    'Marie, Mère de Dieu|Basile|Geneviève|Odilon|Édouard|Mélaine|Raymond|Lucien|Alix|Guillaume|Paulin|Tatiana|Yvette|Nina|Rémi|Marcel|Roseline|Prisca|Marius|Sébastien|Agnès|Vincent|Barnard|François de Sales|Conversion de saint Paul|Paule|Angèle|Thomas d’Aquin|Gildas|Martine|Marcelle',
+    'Ella|Présentation du Seigneur|Blaise|Véronique|Agathe|Gaston|Eugénie|Jacqueline|Apolline|Arnaud|Notre-Dame de Lourdes|Félix|Béatrice|Valentin|Claude|Julienne|Alexis|Bernadette|Gabin|Aimée|Pierre Damien|Isabelle|Lazare|Modeste|Roméo|Nestor|Honorine|Romain|Auguste',
+    'Aubin|Charles le Bon|Guénolé|Casimir|Olive|Colette|Félicité|Jean de Dieu|Françoise|Vivien|Rosine|Justine|Rodrigue|Mathilde|Louise|Bénédicte|Patrick|Cyrille|Joseph|Herbert|Clémence|Léa|Victorien|Karine|Annonciation|Larissa|Habib|Gontran|Gladys|Amédée|Benjamin',
+    'Hugues|Sandrine|Richard|Isidore|Irène|Marcellin|Jean-Baptiste de La Salle|Julie|Gautier|Fulbert|Stanislas|Jules|Ida|Maxime|Paterne|Benoît-Joseph|Anicet|Parfait|Emma|Odette|Anselme|Alexandre|Georges|Fidèle|Marc|Alida|Zita|Valérie|Catherine de Sienne|Robert',
+    'Joseph travailleur|Boris|Philippe et Jacques|Sylvain|Judith|Prudence|Gisèle|Désiré|Pacôme|Solange|Estelle|Achille|Rolande|Matthias|Denise|Honoré|Pascal|Éric|Yves|Bernardin|Constantin|Émile|Didier|Donatien|Sophie|Béranger|Augustin|Germain|Aymar|Ferdinand|Visitation de la Vierge Marie',
+    'Justin|Blandine|Kévin|Clotilde|Igor|Norbert|Gilbert|Médard|Diane|Landry|Barnabé|Guy|Antoine de Padoue|Élisée|Germaine|Jean-François Régis|Hervé|Léonce|Romuald|Silvère|Rodolphe|Alban|Audrey|Nativité de Jean-Baptiste|Prosper|Anthelme|Fernand|Irénée|Pierre et Paul|Martial',
+    'Thierry|Martinien|Thomas|Florent|Antoine-Marie|Mariette|Raoul|Thibaut|Amandine|Ulrich|Benoît|Olivier|Henri et Joël|Camille|Donald|Notre-Dame du Mont-Carmel|Charlotte|Frédéric|Arsène|Marina|Victor|Marie-Madeleine|Brigitte|Christine|Jacques|Anne et Joachim|Nathalie|Samson|Marthe|Juliette|Ignace de Loyola',
+    'Alphonse|Julien Eymard|Lydie|Jean-Marie Vianney|Abel|Transfiguration du Seigneur|Gaétan|Dominique|Amour|Laurent|Claire|Clarisse|Hippolyte|Evrard|Assomption de la Vierge Marie|Armel|Hyacinthe|Hélène|Jean Eudes|Bernard|Christophe|Fabrice|Rose de Lima|Barthélemy|Louis|Natacha|Monique|Augustin|Sabine|Fiacre|Aristide',
+    'Gilles|Ingrid|Grégoire|Rosalie|Raïssa|Bertrand|Reine|Nativité de la Vierge Marie|Alain|Inès|Adelphe|Apollinaire|Aimé|La Croix glorieuse|Roland|Édith|Renaud|Nadège|Émilie|Davy|Matthieu|Maurice|Constant|Thècle|Hermann|Côme et Damien|Vincent de Paul|Venceslas|Michel|Jérôme',
+    'Thérèse de l’Enfant-Jésus|Léger|Gérard|François d’Assise|Fleur|Bruno|Serge|Pélagie|Denis|Ghislain|Firmin|Wilfried|Géraud|Juste|Thérèse d’Avila|Edwige|Baudouin|Luc|René|Adeline|Céline|Élodie|Jean de Capistran|Florentin|Crépin|Dimitri|Émeline|Simon et Jude|Narcisse|Bienvenue|Quentin',
+    'Toussaint|Défunts|Hubert|Charles|Sylvie|Bertille|Carine|Geoffroy|Théodore|Léon|Martin|Christian|Brice|Sidoine|Albert|Marguerite|Élisabeth|Aude|Tanguy|Edmond|Présentation de la Vierge Marie|Cécile|Clément|Flora|Catherine|Delphine|Séverin|Jacques de la Marche|Saturnin|André',
+    'Florence|Viviane|François-Xavier|Barbara|Gérald|Nicolas|Ambroise|Immaculée Conception|Pierre Fourier|Romaric|Daniel|Jeanne-Françoise de Chantal|Lucie|Odile|Ninon|Alice|Gaël|Gatien|Urbain|Théophile|Pierre Canisius|Françoise-Xavière|Armand|Adèle|Noël (Nativité du Seigneur)|Étienne|Jean|Saints Innocents|David|Roger|Sylvestre'
+  ];
+  var MOIS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  var FETES_FIXES = {
+    '1-1': 'Jour de l’an', '1-6': 'Épiphanie (jour des Rois)', '2-2': 'Chandeleur (jour des crêpes)', '2-14': 'Saint-Valentin',
+    '5-1': 'Fête du Travail', '5-8': 'Victoire de 1945', '6-21': 'Fête de la musique', '7-14': 'Fête nationale',
+    '8-15': 'Assomption', '11-1': 'Toussaint', '11-11': 'Armistice de 1918', '12-25': 'Noël', '12-31': 'Saint-Sylvestre'
+  };
+  function paques(annee) {
+    var a = annee % 19, b = Math.floor(annee / 100), c = annee % 100;
+    var d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+    var h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+    var l = (32 + 2 * e + 2 * i - h - k) % 7, mm = Math.floor((a + 11 * h + 22 * l) / 451);
+    var mois = Math.floor((h + l - 7 * mm + 114) / 31), jour = ((h + l - 7 * mm + 114) % 31) + 1;
+    return Date.UTC(annee, mois - 1, jour);
   }
-  decorerNoel();
+  function feteDuJour(y, m, d) {
+    var fetes = [];
+    if (FETES_FIXES[m + '-' + d]) fetes.push(FETES_FIXES[m + '-' + d]);
+    var delta = Math.round((Date.UTC(y, m - 1, d) - paques(y)) / 86400000);
+    var mobiles = { '-47': 'Mardi gras', '-46': 'Mercredi des Cendres', '-7': 'Dimanche des Rameaux', '-2': 'Vendredi saint', '0': 'Pâques', '1': 'Lundi de Pâques', '39': 'Ascension', '49': 'Pentecôte', '50': 'Lundi de Pentecôte' };
+    if (mobiles[String(delta)]) fetes.push(mobiles[String(delta)]);
+    return fetes.join(', ');
+  }
+  function jourJulienMidi(y, m, d) { return Date.UTC(y, m - 1, d, 12) / 86400000 + 2440587.5; }
+  function jdVersDate(jd) { return new Date((jd - 2440587.5) * 86400000); }
+  function heureParis(dt) {
+    try { return dt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }); }
+    catch (e) { return dt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
+  }
+  function soleilAnnonay(y, m, d) {
+    var rad = Math.PI / 180, lat = 45.2394, lon = 4.6706;
+    var n = Math.ceil(jourJulienMidi(y, m, d) - 2451545.0 + 0.0008);
+    var js = n - lon / 360;
+    var anom = (357.5291 + 0.98560028 * js) % 360;
+    var centre = 1.9148 * Math.sin(anom * rad) + 0.02 * Math.sin(2 * anom * rad) + 0.0003 * Math.sin(3 * anom * rad);
+    var lambda = (anom + centre + 180 + 102.9372) % 360;
+    var jt = 2451545.0 + js + 0.0053 * Math.sin(anom * rad) - 0.0069 * Math.sin(2 * lambda * rad);
+    var sinD = Math.sin(lambda * rad) * Math.sin(23.4397 * rad);
+    var cosD = Math.cos(Math.asin(sinD));
+    var cosW = (Math.sin(-0.833 * rad) - Math.sin(lat * rad) * sinD) / (Math.cos(lat * rad) * cosD);
+    if (cosW < -1 || cosW > 1) return null;
+    var w = Math.acos(cosW) / rad;
+    return { lever: jdVersDate(jt - w / 360), coucher: jdVersDate(jt + w / 360), duree: (w / 180) * 86400 };
+  }
+  function dureeTexte(sec) {
+    var min = Math.round(sec / 60);
+    return Math.floor(min / 60) + ' h ' + ('0' + (min % 60)).slice(-2) + ' min';
+  }
+  function ecartTexte(sec) {
+    var signe = sec < 0 ? '\u2212' : '+';
+    var a = Math.abs(Math.round(sec));
+    return signe + Math.floor(a / 60) + ' min ' + ('0' + (a % 60)).slice(-2) + ' s';
+  }
+  function luneDuJour(y, m, d) {
+    var cycle = 29.530588853;
+    var age = (jourJulienMidi(y, m, d) - 2451550.1) % cycle;
+    if (age < 0) age += cycle;
+    var eclairee = Math.round((1 - Math.cos(2 * Math.PI * age / cycle)) / 2 * 100);
+    var noms = [[1.85, 'Nouvelle lune'], [5.54, 'Premier croissant'], [9.23, 'Premier quartier'], [12.92, 'Lune gibbeuse croissante'], [16.61, 'Pleine lune'], [20.3, 'Lune gibbeuse décroissante'], [23.99, 'Dernier quartier'], [27.68, 'Dernier croissant'], [99, 'Nouvelle lune']];
+    var nom = '';
+    for (var i = 0; i < noms.length; i++) { if (age < noms[i][0]) { nom = noms[i][1]; break; } }
+    var icones = ['\uD83C\uDF11', '\uD83C\uDF12', '\uD83C\uDF13', '\uD83C\uDF14', '\uD83C\uDF15', '\uD83C\uDF16', '\uD83C\uDF17', '\uD83C\uDF18'];
+    return icones[Math.floor(age / cycle * 8 + 0.5) % 8] + ' ' + nom + ' (environ ' + eclairee + ' % éclairée, âge ' + Math.floor(age) + ' j)';
+  }
+  function semaineIso(y, m, d) {
+    var t = new Date(Date.UTC(y, m - 1, d));
+    var jourSem = t.getUTCDay() || 7;
+    t.setUTCDate(t.getUTCDate() + 4 - jourSem);
+    var debut = Date.UTC(t.getUTCFullYear(), 0, 1);
+    return Math.ceil(((t - debut) / 86400000 + 1) / 7);
+  }
+  function ephemeride(y, m, d) {
+    var l = [];
+    var saints = SAINTS_FR[m - 1].split('|');
+    l.push('Saint du jour : ' + (saints[d - 1] || '?'));
+    var fete = feteDuJour(y, m, d);
+    if (fete) l.push('À noter : ' + fete);
+    var veille = new Date(Date.UTC(y, m - 1, d - 1));
+    var sol = soleilAnnonay(y, m, d);
+    var solVeille = soleilAnnonay(veille.getUTCFullYear(), veille.getUTCMonth() + 1, veille.getUTCDate());
+    if (sol) {
+      l.push('Soleil à Annonay : lever ' + heureParis(sol.lever) + ', coucher ' + heureParis(sol.coucher));
+      var duree = 'Durée du jour : ' + dureeTexte(sol.duree);
+      if (solVeille) duree += ' (' + ecartTexte(sol.duree - solVeille.duree) + ' par rapport à la veille)';
+      l.push(duree);
+    }
+    l.push('Lune : ' + luneDuJour(y, m, d));
+    var debutAnnee = Date.UTC(y, 0, 0);
+    var numero = Math.round((Date.UTC(y, m - 1, d) - debutAnnee) / 86400000);
+    var total = (Date.UTC(y + 1, 0, 0) - debutAnnee) / 86400000;
+    l.push('Semaine ' + semaineIso(y, m, d) + ' · jour ' + numero + ' sur ' + total + ' (il en reste ' + (total - numero) + ')');
+    return l.join('\n');
+  }
+  var METEO_URL = 'https://api.open-meteo.com/v1/forecast?latitude=45.2394&longitude=4.6706&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max&timezone=Europe%2FParis&forecast_days=1';
+  function nb(x) { return String(Math.round(Number(x) * 10) / 10).replace('.', ','); }
+  function codeMeteo(code) {
+    var t = {
+      0: ['clair', 'Ciel dégagé'], 1: ['peu', 'Plutôt dégagé'], 2: ['mi', 'Partiellement nuageux'], 3: ['gris', 'Ciel couvert'],
+      45: ['brume', 'Brouillard'], 48: ['brume', 'Brouillard givrant'],
+      51: ['averse', 'Bruine légère'], 53: ['averse', 'Bruine modérée'], 55: ['pluie', 'Bruine dense'], 56: ['pluie', 'Bruine verglaçante'], 57: ['pluie', 'Bruine verglaçante dense'],
+      61: ['averse', 'Pluie faible'], 63: ['pluie', 'Pluie modérée'], 65: ['pluie', 'Pluie forte'], 66: ['pluie', 'Pluie verglaçante'], 67: ['pluie', 'Pluie verglaçante forte'],
+      71: ['neige', 'Neige faible'], 73: ['neige', 'Neige modérée'], 75: ['neige', 'Neige forte'], 77: ['neige', 'Grains de neige'],
+      80: ['averse', 'Averses faibles'], 81: ['pluie', 'Averses modérées'], 82: ['pluie', 'Averses violentes'], 85: ['neige', 'Averses de neige'], 86: ['neige', 'Fortes averses de neige'],
+      95: ['orage', 'Orage'], 96: ['orage', 'Orage avec grêle'], 99: ['orage', 'Orage violent avec grêle']
+    };
+    return t[code] ? { k: t[code][0], t: t[code][1] } : { k: '', t: 'Temps inconnu' };
+  }
+  function svgMeteo(kind, jour) {
+    var nuit = (jour === 0);
+    var rad = Math.PI / 180;
+    function soleil(cx, cy, r) {
+      var s = '';
+      for (var k = 0; k < 8; k++) {
+        var a = k * 45 * rad;
+        s += '<line x1="' + (cx + (r + 3) * Math.cos(a)).toFixed(1) + '" y1="' + (cy + (r + 3) * Math.sin(a)).toFixed(1) + '" x2="' + (cx + (r + 7) * Math.cos(a)).toFixed(1) + '" y2="' + (cy + (r + 7) * Math.sin(a)).toFixed(1) + '" stroke="#f5a300" stroke-width="2.6" stroke-linecap="round"/>';
+      }
+      return s + '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="#ffc933" stroke="#e8920a" stroke-width="2"/>';
+    }
+    function lune(tx, ty, sc) {
+      return '<path transform="translate(' + tx + ' ' + ty + ') scale(' + sc + ')" d="M30 7a17 17 0 1 0 11 29A14 14 0 0 1 30 7z" fill="#ffd95a" stroke="#d9a100" stroke-width="2" stroke-linejoin="round"/>';
+    }
+    function nuage(fond, trait, tx, ty, sc) {
+      return '<path transform="translate(' + tx + ' ' + ty + ') scale(' + sc + ')" d="M14 38a8 8 0 0 1 0-16a11 11 0 0 1 21-3a9 9 0 0 1 2 19z" fill="' + fond + '" stroke="' + trait + '" stroke-width="2.2" stroke-linejoin="round"/>';
+    }
+    var clair = '#f1f6fa', trait = '#5f7a8c', sombre = '#aebdc8';
+    var gouttes = function (xs) {
+      var s = '';
+      for (var i = 0; i < xs.length; i++) s += '<line x1="' + xs[i] + '" y1="37" x2="' + (xs[i] - 2.5) + '" y2="44" stroke="#2f7fd1" stroke-width="3" stroke-linecap="round"/>';
+      return s;
+    };
+    var s = '';
+    if (kind === 'clair') s = nuit ? lune(0, 0, 1) : soleil(24, 24, 10);
+    else if (kind === 'peu') s = (nuit ? lune(-2, -2, 0.9) : soleil(19, 18, 8)) + nuage(clair, trait, 11, 8, 0.8);
+    else if (kind === 'mi') s = (nuit ? lune(-6, -6, 0.75) : soleil(17, 16, 7)) + nuage(clair, trait, 4, 4, 1);
+    else if (kind === 'gris') s = nuage(sombre, trait, -8, -6, 0.85) + nuage(clair, trait, 2, 2, 1);
+    else if (kind === 'brume') s = nuage(clair, trait, 0, -6, 1) + '<path d="M8 36h32M12 41.5h28M8 47h30" stroke="#8a9ba8" stroke-width="3" stroke-linecap="round"/>';
+    else if (kind === 'averse') s = nuage(clair, trait, 0, -4, 1) + gouttes([19, 30]);
+    else if (kind === 'pluie') s = nuage(sombre, trait, 0, -4, 1) + gouttes([16, 25, 34]);
+    else if (kind === 'neige') s = nuage(clair, trait, 0, -4, 1) + '<circle cx="16" cy="41" r="2.6" fill="#fff" stroke="#4f95d0" stroke-width="1.6"/><circle cx="25" cy="45" r="2.6" fill="#fff" stroke="#4f95d0" stroke-width="1.6"/><circle cx="34" cy="41" r="2.6" fill="#fff" stroke="#4f95d0" stroke-width="1.6"/>';
+    else if (kind === 'orage') s = nuage(sombre, trait, 0, -7, 1) + '<polygon points="26,28 18,40 24,40 21,49 33,34 27,34 30,28" fill="#ffc933" stroke="#e8920a" stroke-width="1.6" stroke-linejoin="round"/>';
+    else return '\u2753';
+    return '<svg viewBox="0 0 48 50" width="1.45em" height="1.5em" aria-hidden="true" focusable="false">' + s + '</svg>';
+  }
+  function cap(deg) {
+    var pts = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+    return pts[Math.round(Number(deg) / 45) % 8];
+  }
+  function texteMeteo(data, horsLigne) {
+    var c = data.current, j = data.daily || {};
+    var heure = String(c.time || '').split('T')[1] || '';
+    var code = codeMeteo(c.weather_code, c.is_day);
+    var l = [];
+    l.push('Météo à Annonay' + (heure ? ' (relevé de ' + heure.substring(0, 5) + ')' : ''));
+    l.push(code.t + ', ' + nb(c.temperature_2m) + ' °C' + (c.apparent_temperature !== undefined && c.apparent_temperature !== null ? ' (ressenti ' + nb(c.apparent_temperature) + ' °C)' : ''));
+    if (j.temperature_2m_min && j.temperature_2m_max) l.push('Aujourd’hui : mini ' + nb(j.temperature_2m_min[0]) + ' °C, maxi ' + nb(j.temperature_2m_max[0]) + ' °C');
+    var vent = 'Vent : ' + Math.round(c.wind_speed_10m) + ' km/h de ' + cap(c.wind_direction_10m);
+    if (c.wind_gusts_10m !== undefined && c.wind_gusts_10m !== null) vent += ' (rafales ' + Math.round(c.wind_gusts_10m) + ' km/h)';
+    if (j.wind_speed_10m_max) vent += ', maxi du jour ' + Math.round(j.wind_speed_10m_max[0]) + ' km/h';
+    l.push(vent);
+    l.push('Humidité : ' + Math.round(c.relative_humidity_2m) + ' %');
+    var pluie = 'Précipitations : ' + nb(c.precipitation) + ' mm en ce moment';
+    if (j.precipitation_sum) pluie += ', cumul du jour ' + nb(j.precipitation_sum[0]) + ' mm';
+    if (j.precipitation_probability_max) pluie += ' (probabilité ' + Math.round(j.precipitation_probability_max[0]) + ' %)';
+    l.push(pluie);
+    l.push(horsLigne ? 'Données enregistrées à la génération de la page (connexion indisponible).' : 'Source : Open-Meteo. Clic : actualiser.');
+    return l.join('\n');
+  }
+  function rendreMeteo(span, data, horsLigne) {
+    if (!data || !data.current) {
+      span.textContent = '\u2753';
+      span.title = 'Météo à Annonay indisponible (pas de connexion). Clic : réessayer.';
+      return;
+    }
+    span.innerHTML = svgMeteo(codeMeteo(data.current.weather_code).k, data.current.is_day);
+    span.title = texteMeteo(data, horsLigne);
+  }
+  function lireMeteoEmbarquee() {
+    var el = document.getElementById('meteo-data');
+    if (!el) return null;
+    try { return JSON.parse(el.textContent); } catch (e) { return null; }
+  }
+  function actualiserMeteo(span, donneesSecours) {
+    if (!window.fetch) return;
+    var abandon = false;
+    var minuterie = setTimeout(function () { abandon = true; }, 8000);
+    fetch(METEO_URL).then(function (r) {
+      if (!r.ok) throw new Error('http');
+      return r.json();
+    }).then(function (data) {
+      clearTimeout(minuterie);
+      if (!abandon && data && data.current) rendreMeteo(span, data, false);
+    }).catch(function () {
+      clearTimeout(minuterie);
+    });
+  }
+  function svgGalette() {
+    var s = '<svg viewBox="0 0 64 64" width="1.15em" height="1.15em" aria-hidden="true" focusable="false">';
+    s += '<defs><radialGradient id="gal-or" cx="45%" cy="38%" r="65%"><stop offset="0" stop-color="#f7d27a"/><stop offset="0.7" stop-color="#e4a63c"/><stop offset="1" stop-color="#c47f1f"/></radialGradient></defs>';
+    for (var k = 0; k < 20; k++) {
+      var a = k * Math.PI / 10;
+      s += '<circle cx="' + (32 + 27 * Math.cos(a)).toFixed(2) + '" cy="' + (32 + 27 * Math.sin(a)).toFixed(2) + '" r="4.6" fill="#d89a35"/>';
+    }
+    s += '<circle cx="32" cy="32" r="28" fill="url(#gal-or)" stroke="#a8661a" stroke-width="1.2"/>';
+    s += '<circle cx="32" cy="32" r="22.5" fill="none" stroke="#b8741f" stroke-width="1" stroke-dasharray="2.2 2.2"/>';
+    for (var j = 0; j < 8; j++) {
+      s += '<path d="M32 32 Q41 23 32 10" fill="none" stroke="#a8661a" stroke-width="1.6" stroke-linecap="round" transform="rotate(' + (j * 45) + ' 32 32)"/>';
+    }
+    s += '<circle cx="32" cy="32" r="3" fill="#a8661a"/>';
+    s += '<ellipse cx="23" cy="20" rx="9" ry="4" fill="#fff" opacity="0.28" transform="rotate(-35 23 20)"/>';
+    return s + '</svg>';
+  }
+  function svgCouronne() {
+    return '<svg class="couronne" viewBox="0 0 40 30" aria-hidden="true" focusable="false">' +
+      '<path d="M3 26 L6 8 L14 17 L20 4 L26 17 L34 8 L37 26 Z" fill="#f6c933" stroke="#b8860b" stroke-width="1.5" stroke-linejoin="round"/>' +
+      '<rect x="3" y="24" width="34" height="4" rx="1.5" fill="#e0a812" stroke="#b8860b" stroke-width="1.2"/>' +
+      '<circle cx="6" cy="7" r="2.2" fill="#d6336c"/><circle cx="20" cy="3.5" r="2.4" fill="#2f9e44"/><circle cx="34" cy="7" r="2.2" fill="#228be6"/><circle cx="20" cy="21" r="2" fill="#d6336c"/></svg>';
+  }
+  var LAIUS_GALETTE = [
+    'La galette des rois',
+    'On la partage à l’Épiphanie (6 janvier, fêtée le premier dimanche de janvier) et tout au long du mois.',
+    'Elle cache une fève : celui qui la trouve est sacré roi (ou reine), coiffe la couronne et choisit son conjoint royal.',
+    'Frangipane feuilletée dans le nord de la France, brioche des rois aux fruits confits dans le sud.',
+    'Le plus jeune, caché sous la table, désigne qui reçoit chaque part : ainsi personne ne triche.',
+    'Clic : la couronne apparaît !'
+  ].join('\n');
+  function decorerEntete() {
+    var titre = document.querySelector('h1');
+    if (!titre) return;
+    var jour = document.querySelector('p.jour');
+    if (jour) {
+      var morceaux = String(jour.getAttribute('data-jour') || '').split('-');
+      if (morceaux.length === 3) jour.title = ephemeride(Number(morceaux[0]), Number(morceaux[1]), Number(morceaux[2]));
+    }
+    var now = new Date();
+    var periode = (now.getMonth() === 11 && now.getDate() >= 26) || now.getMonth() === 0;
+    if (window.location.search.indexOf('galette=0') >= 0) periode = false;
+    if (window.location.search.indexOf('galette=1') >= 0) periode = true;
+    if (periode && !titre.querySelector('.galette')) {
+      var galette = document.createElement('span');
+      galette.className = 'galette';
+      galette.title = LAIUS_GALETTE;
+      galette.innerHTML = svgGalette();
+      galette.addEventListener('click', function (ev) {
+        if (ev.stopPropagation) ev.stopPropagation();
+        var anciennes = galette.querySelectorAll('.couronne');
+        for (var i = anciennes.length - 1; i >= 0; i--) galette.removeChild(anciennes[i]);
+        var holder = document.createElement('span');
+        holder.innerHTML = svgCouronne();
+        var couronne = holder.firstChild;
+        galette.appendChild(couronne);
+        var retirer = function () { if (couronne.parentNode) couronne.parentNode.removeChild(couronne); };
+        couronne.addEventListener('animationend', retirer);
+        setTimeout(retirer, 3200);
+      });
+      titre.insertBefore(galette, titre.firstChild);
+    }
+    if (!titre.querySelector('.meteo')) {
+      var meteo = document.createElement('span');
+      meteo.className = 'meteo';
+      var embarquee = lireMeteoEmbarquee();
+      rendreMeteo(meteo, embarquee, true);
+      meteo.addEventListener('click', function (ev) {
+        if (ev.stopPropagation) ev.stopPropagation();
+        actualiserMeteo(meteo, embarquee);
+      });
+      titre.appendChild(meteo);
+      actualiserMeteo(meteo, embarquee);
+      setInterval(function () { actualiserMeteo(meteo, embarquee); }, 1800000);
+    }
+  }
+  decorerEntete();
   ajusterCadres();
   marquerHeuresProches();
   window.addEventListener('resize', ajusterCadres);
