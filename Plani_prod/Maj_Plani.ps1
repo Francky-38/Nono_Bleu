@@ -2243,6 +2243,16 @@ function Get-PlaniSopPeriode {
     return [pscustomobject]@{ Depuis = $depuis; Jusqua = $jusqua }
 }
 
+function Get-PlaniVue3D {
+    # Vue 3D du bus dans l'onglet Pilot (case "3D" de Maj_Plani) : Vue3D dans _CONFIG\plani_prod.ps1, desactivee par defaut.
+    param($Config)
+
+    if ($null -eq $Config -or $Config -isnot [hashtable] -or -not $Config.ContainsKey('Vue3D')) { return $false }
+    $valeur = $Config['Vue3D']
+    if ($valeur -is [bool]) { return $valeur }
+    return (@('1', 'true', 'vrai', 'oui', '$true') -contains ([string]$valeur).Trim().ToLowerInvariant())
+}
+
 function Read-PlaniFichierTexte {
     # Texte d'un fichier avec son encodage (UTF-8 avec ou sans BOM, UTF-16, sinon Windows-1252), pour le reecrire a l'identique.
     param([Parameter(Mandatory = $true)][string]$LiteralPath)
@@ -2265,7 +2275,7 @@ function Read-PlaniFichierTexte {
 }
 
 function Save-PlaniConfigValues {
-    # Ecrit des valeurs entieres (cle = valeur) dans le profil actif uniquement : _CONFIG\plani_prod.ps1 (fichier utilise) et sa variante "plani_prod - <profil>.ps1"
+    # Ecrit des valeurs (cle = valeur ; entiers, ou booleens ecrits $true / $false) dans le profil actif uniquement : _CONFIG\plani_prod.ps1 (fichier utilise) et sa variante "plani_prod - <profil>.ps1"
     # (celle dont le contenu, hors ces cles, est identique au fichier actif), pour qu'un retour a ce profil ne perde pas les valeurs. L'autre profil n'est pas touche.
     # Si le profil actif n'est pas identifiable, seul plani_prod.ps1 est ecrit. Une cle absente est ajoutee a la fin de la table $Config.
     # Retourne les noms des fichiers ecrits.
@@ -2308,9 +2318,11 @@ function Save-PlaniConfigValues {
         if ($text.Contains("`r`n")) { $eol = "`r`n" }
         foreach ($name in @($Values.Keys)) {
             $valeur = [string][int]$Values[$name]
+            if ($Values[$name] -is [bool]) { $valeur = $(if ($Values[$name]) { '$true' } else { '$false' }) }
             $motif = '(?m)^([ \t]*' + [regex]::Escape([string]$name) + '[ \t]*=[ \t]*)[^\r\n]*'
             if ([regex]::IsMatch($text, $motif)) {
-                $text = [regex]::Replace($text, $motif, ('${1}' + $valeur))
+                $trouve = [regex]::Match($text, $motif)
+                $text = $text.Substring(0, $trouve.Index) + $trouve.Groups[1].Value + $valeur + $text.Substring($trouve.Index + $trouve.Length)
                 continue
             }
             $debutTable = [regex]::Match($text, '(?m)^\$Config\s*=\s*@\{')
@@ -3235,7 +3247,8 @@ function New-PlaniProdHtml {
         [string]$EchangeLogoDataUri = '',
         [string]$PlansDir = '',
         $SopParCommande = $null,
-        $SopPeriode = $null
+        $SopPeriode = $null,
+        [bool]$Vue3D = $false
     )
 
     $script:PlaniCommandesAffichees.Clear()
@@ -3304,6 +3317,16 @@ function New-PlaniProdHtml {
     $rapportsJson = ConvertTo-PlaniRapportsJson $script:PlaniRapportsGlobaux
     $meteoJson = Get-PlaniMeteoJson
 
+    $vue3dJs = $(if ($Vue3D) { 'true' } else { 'false' })
+    $threeHtml = ''
+    if ($Vue3D) {
+        # Three.js (r149, licence MIT) integre dans la page pour qu'elle reste autonome.
+        $threePath = Join-Path $PSScriptRoot 'three.min.js'
+        if (Test-Path -LiteralPath $threePath -PathType Leaf) {
+            $threeHtml = '<script>' + [System.IO.File]::ReadAllText($threePath) + '</script>' + "`n"
+        }
+    }
+
     $html = @"
 <!DOCTYPE html>
 <html lang="fr">
@@ -3360,8 +3383,11 @@ td.actif, tr:nth-child(even) td.actif { background: #ffe56a; }
 .fiche span { display: block; color: #5c6b73; font-size: 11px; margin-bottom: 2px; }
 .rapport h3 { margin: 0 0 8px; font-size: 15px; }
 .colonnes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.colonnes.avec-3d { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr); }
 .col-milieu, .col-droite { border-left: 1px solid #e4dccb; padding-left: 14px; }
 .col-droite { min-height: 60px; }
+.vue3d { width: 100%; background: #eef2f4; border: 1px solid #e4dccb; }
+.vue3d canvas { display: block; }
 .rapport table.plans { width: auto; min-width: 60%; }
 .rapport table.plans td { color: #1c2830; white-space: nowrap; }
 .plan-fichiers a { display: block; }
@@ -3436,6 +3462,7 @@ $($panels.ToString())
 <script type="application/json" id="liaison-data">$liaisonJson</script>
 <script type="application/json" id="suivi-data">$suiviJson</script>
 <script type="application/json" id="plans-config">$plansConfigJson</script>
+$threeHtml<script>window.PLANI_3D = $vue3dJs;</script>
 <script>
 (function () {
   var tabs = document.querySelectorAll('[role="tab"]');
@@ -3449,7 +3476,27 @@ $($panels.ToString())
     }
     ajusterCadres();
   }
+  function figerColonnesPilot() {
+    var table = document.querySelector('#ligne-PILOT .grille table');
+    if (!table || table.getAttribute('data-colonnes') === '1') return;
+    var heads = table.querySelectorAll('thead tr th');
+    if (!heads.length || !heads[0].offsetWidth) return;
+    var total = 0;
+    var cols = document.createElement('colgroup');
+    for (var i = 0; i < heads.length; i++) {
+      var largeur = heads[i].offsetWidth;
+      total += largeur;
+      var col = document.createElement('col');
+      col.style.width = largeur + 'px';
+      cols.appendChild(col);
+    }
+    table.insertBefore(cols, table.firstChild);
+    table.style.tableLayout = 'fixed';
+    table.style.width = total + 'px';
+    table.setAttribute('data-colonnes', '1');
+  }
   function ajusterCadres() {
+    figerColonnesPilot();
     var panels = document.querySelectorAll('.panel.on');
     for (var p = 0; p < panels.length; p++) {
       var grille = panels[p].querySelector('.grille');
@@ -3537,6 +3584,7 @@ $($panels.ToString())
   var actif = null;
   var pistes = [];
   function vider(zone) {
+    detruireVues3d(zone);
     while (zone.firstChild) zone.removeChild(zone.firstChild);
   }
   function sans(el, nom) {
@@ -3811,6 +3859,236 @@ $($panels.ToString())
     p.appendChild(lien);
     bloc.appendChild(p);
   }
+  // Vue 3D du bus (Three.js r149) : rotation a la souris, zoom a la molette, clic sur une porte pour l'ouvrir ou la fermer.
+  var vues3d = [];
+  function detruireVues3d(zone) {
+    var gardees = [];
+    for (var i = 0; i < vues3d.length; i++) {
+      var vue = vues3d[i];
+      if (zone && !zone.contains(vue.hote)) { gardees.push(vue); continue; }
+      vue.detruire();
+    }
+    vues3d = gardees;
+  }
+  function creerBus3d() {
+    var groupe = new THREE.Group();
+    var portes = [];
+    var L = 12, H = 3.0, P = 2.55, bas = 0.45;
+    var matCarrosserie = new THREE.MeshLambertMaterial({ color: 0xf2f4f6 });
+    var matBande = new THREE.MeshLambertMaterial({ color: 0x1f4e5f });
+    var matVitre = new THREE.MeshLambertMaterial({ color: 0x2b4a5e });
+    var matPorte = new THREE.MeshLambertMaterial({ color: 0x3d6478 });
+    var matPneu = new THREE.MeshLambertMaterial({ color: 0x1b1b1b });
+    var matJante = new THREE.MeshLambertMaterial({ color: 0xb8bec4 });
+    var matPhare = new THREE.MeshLambertMaterial({ color: 0xfff4c2 });
+    var matFeu = new THREE.MeshLambertMaterial({ color: 0xc62828 });
+    function boite(dx, dy, dz, mat, x, y, z, parent) {
+      var m = new THREE.Mesh(new THREE.BoxGeometry(dx, dy, dz), mat);
+      m.position.set(x, y, z);
+      (parent || groupe).add(m);
+      return m;
+    }
+    boite(L, H, P, matCarrosserie, 0, bas + H / 2, 0);
+    boite(L + 0.02, 0.28, P + 0.02, matBande, 0, bas + 0.55, 0);
+    boite(L - 0.6, 0.12, P - 0.3, matCarrosserie, 0, bas + H + 0.06, 0);
+    // Vitres : flanc gauche, arriere, flanc droit (hors portes), pare-brise.
+    boite(L - 1.6, 1.05, 0.04, matVitre, -0.3, bas + 2.05, -P / 2 - 0.01);
+    boite(0.04, 1.05, P - 0.5, matVitre, -L / 2 - 0.01, bas + 2.05, 0);
+    boite(0.05, 1.9, P - 0.3, matVitre, L / 2 + 0.01, bas + 1.75, 0);
+    var zd = P / 2 + 0.01;
+    boite(2.4, 1.05, 0.04, matVitre, 3.0, bas + 2.05, zd);
+    boite(3.4, 1.05, 0.04, matVitre, -1.2, bas + 2.05, zd);
+    boite(1.6, 1.05, 0.04, matVitre, -4.9, bas + 2.05, zd);
+    // Roues.
+    for (var r = 0; r < 4; r++) {
+      var x = (r < 2) ? 3.9 : -3.7;
+      var z = (r % 2 === 0) ? P / 2 - 0.12 : -P / 2 + 0.12;
+      var pneu = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.32, 24), matPneu);
+      pneu.rotation.x = Math.PI / 2;
+      pneu.position.set(x, 0.5, z);
+      groupe.add(pneu);
+      var jante = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.34, 16), matJante);
+      jante.rotation.x = Math.PI / 2;
+      jante.position.set(x, 0.5, z);
+      groupe.add(jante);
+    }
+    // Feux.
+    boite(0.06, 0.22, 0.4, matPhare, L / 2 + 0.02, bas + 0.35, P / 2 - 0.4);
+    boite(0.06, 0.22, 0.4, matPhare, L / 2 + 0.02, bas + 0.35, -P / 2 + 0.4);
+    boite(0.06, 0.5, 0.22, matFeu, -L / 2 - 0.02, bas + 0.6, P / 2 - 0.3);
+    boite(0.06, 0.5, 0.22, matFeu, -L / 2 - 0.02, bas + 0.6, -P / 2 + 0.3);
+    // Portes doubles du flanc droit : avant pivotantes (vantaux vers l'exterieur), arriere coulissantes (vantaux le long de la carrosserie).
+    function porte(nom, type, centre, largeur) {
+      var hauteur = 2.25, yBas = bas + 0.05;
+      var demi = largeur / 2;
+      var vantaux = [];
+      for (var v = 0; v < 2; v++) {
+        var pivot = new THREE.Group();
+        var sens = (v === 0) ? 1 : -1;
+        pivot.position.set(centre + sens * demi, yBas, zd + 0.02);
+        var vantail = new THREE.Mesh(new THREE.BoxGeometry(demi - 0.03, hauteur, 0.06), matPorte);
+        vantail.position.set(-sens * demi / 2, hauteur / 2, 0);
+        vantail.userData.porte = portes.length;
+        pivot.add(vantail);
+        var vitre = new THREE.Mesh(new THREE.BoxGeometry(demi - 0.25, hauteur * 0.62, 0.07), matVitre);
+        vitre.position.set(-sens * demi / 2, hauteur * 0.6, 0);
+        vitre.userData.porte = portes.length;
+        pivot.add(vitre);
+        groupe.add(pivot);
+        vantaux.push({ pivot: pivot, sens: sens });
+      }
+      // Encadrement sombre autour de la baie.
+      boite(largeur + 0.12, 0.08, 0.05, matBande, centre, yBas + hauteur + 0.04, zd);
+      portes.push({ nom: nom, type: type, vantaux: vantaux, demi: demi, ouverte: false, t: 0 });
+    }
+    porte('avant', 'pivot', 4.75, 1.3);
+    porte('arriere', 'coulisse', 1.2, 1.3);
+    function appliquer(p) {
+      var e = p.t * p.t * (3 - 2 * p.t);
+      for (var v = 0; v < p.vantaux.length; v++) {
+        var vt = p.vantaux[v];
+        if (p.type === 'pivot') {
+          vt.pivot.rotation.y = vt.sens * e * (Math.PI / 2) * 0.95;
+        } else {
+          vt.pivot.position.z = zd + 0.02 + e * 0.1;
+          vt.pivot.position.x = vt.pivot.userData.x0 + vt.sens * e * (p.demi + 0.05);
+        }
+      }
+    }
+    for (var q = 0; q < portes.length; q++) {
+      for (var w = 0; w < portes[q].vantaux.length; w++) portes[q].vantaux[w].pivot.userData.x0 = portes[q].vantaux[w].pivot.position.x;
+    }
+    return { groupe: groupe, portes: portes, appliquer: appliquer };
+  }
+  function ajouterVue3d(hote) {
+    if (!window.THREE || !window.WebGLRenderingContext) {
+      var indispo = document.createElement('p');
+      indispo.className = 'vide';
+      indispo.textContent = 'Vue 3D indisponible (Three.js ou WebGL absent).';
+      hote.appendChild(indispo);
+      return;
+    }
+    var cadre = document.createElement('div');
+    cadre.className = 'vue3d';
+    hote.appendChild(cadre);
+    var largeur = Math.max(200, cadre.clientWidth || 320), hauteur = 300;
+    var renderer;
+    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true }); }
+    catch (e) {
+      var echec = document.createElement('p');
+      echec.className = 'vide';
+      echec.textContent = 'Vue 3D indisponible (WebGL).';
+      hote.appendChild(echec);
+      return;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(largeur, hauteur, false);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = hauteur + 'px';
+    cadre.appendChild(renderer.domElement);
+    var scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xeef2f4);
+    var camera = new THREE.PerspectiveCamera(38, largeur / hauteur, 0.1, 200);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f94, 0.9));
+    var soleil = new THREE.DirectionalLight(0xffffff, 0.7);
+    soleil.position.set(8, 14, 10);
+    scene.add(soleil);
+    var sol = new THREE.Mesh(new THREE.CircleGeometry(11, 48), new THREE.MeshLambertMaterial({ color: 0xd9dee2 }));
+    sol.rotation.x = -Math.PI / 2;
+    scene.add(sol);
+    var bus = creerBus3d();
+    scene.add(bus.groupe);
+    // Camera en orbite autour du bus.
+    var cible = new THREE.Vector3(0, 1.6, 0);
+    var orbite = { theta: 0.95, phi: 1.2, rayon: 17 };
+    function placerCamera() {
+      var s = Math.sin(orbite.phi);
+      camera.position.set(cible.x + orbite.rayon * s * Math.sin(orbite.theta), cible.y + orbite.rayon * Math.cos(orbite.phi), cible.z + orbite.rayon * s * Math.cos(orbite.theta));
+      camera.lookAt(cible);
+    }
+    placerCamera();
+    var canvas = renderer.domElement;
+    var glisser = null;
+    var rayon = new THREE.Raycaster();
+    function porteSous(ev) {
+      var rect = canvas.getBoundingClientRect();
+      var souris = new THREE.Vector2(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+      rayon.setFromCamera(souris, camera);
+      var touches = rayon.intersectObjects(bus.groupe.children, true);
+      for (var i = 0; i < touches.length; i++) {
+        var idx = touches[i].object.userData.porte;
+        if (idx !== undefined) return idx;
+      }
+      return -1;
+    }
+    canvas.addEventListener('mousedown', function (ev) {
+      if (ev.button !== 0) return;
+      glisser = { x: ev.clientX, y: ev.clientY, bouge: false };
+      ev.preventDefault();
+    });
+    window.addEventListener('mousemove', function (ev) {
+      if (!glisser) return;
+      var dx = ev.clientX - glisser.x, dy = ev.clientY - glisser.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) glisser.bouge = true;
+      if (!glisser.bouge) return;
+      orbite.theta -= dx * 0.01;
+      orbite.phi = Math.max(0.15, Math.min(1.5, orbite.phi - dy * 0.01));
+      glisser.x = ev.clientX;
+      glisser.y = ev.clientY;
+      canvas.style.cursor = 'grabbing';
+    });
+    window.addEventListener('mouseup', function (ev) {
+      if (!glisser) return;
+      var etaitClic = !glisser.bouge && ev.target === canvas;
+      glisser = null;
+      canvas.style.cursor = '';
+      if (!etaitClic) return;
+      var idx = porteSous(ev);
+      if (idx >= 0) bus.portes[idx].ouverte = !bus.portes[idx].ouverte;
+    });
+    canvas.addEventListener('mousemove', function (ev) {
+      if (glisser) return;
+      canvas.style.cursor = porteSous(ev) >= 0 ? 'pointer' : 'grab';
+    });
+    canvas.addEventListener('wheel', function (ev) {
+      ev.preventDefault();
+      orbite.rayon = Math.max(8, Math.min(32, orbite.rayon * (ev.deltaY > 0 ? 1.1 : 0.9)));
+    }, { passive: false });
+    var actif = true, dernier = 0;
+    function boucle(t) {
+      if (!actif) return;
+      var dt = dernier ? Math.min(0.1, (t - dernier) / 1000) : 0;
+      dernier = t;
+      for (var i = 0; i < bus.portes.length; i++) {
+        var p = bus.portes[i];
+        var but = p.ouverte ? 1 : 0;
+        if (p.t !== but) {
+          p.t += (but > p.t ? 1 : -1) * dt / 0.6;
+          p.t = Math.max(0, Math.min(1, p.t));
+          bus.appliquer(p);
+        }
+      }
+      placerCamera();
+      var l = cadre.clientWidth;
+      if (l > 0 && l !== largeur) {
+        largeur = l;
+        renderer.setSize(largeur, hauteur, false);
+        camera.aspect = largeur / hauteur;
+        camera.updateProjectionMatrix();
+      }
+      renderer.render(scene, camera);
+      window.requestAnimationFrame(boucle);
+    }
+    window.requestAnimationFrame(boucle);
+    vues3d.push({
+      hote: hote,
+      detruire: function () {
+        actif = false;
+        renderer.dispose();
+        if (renderer.forceContextLoss) renderer.forceContextLoss();
+      }
+    });
+  }
   function ajouterSuivi(zone, row) {
     if (!row || !row.children || row.children.length < 3) return;
     var numero = texte(row.children[2]);
@@ -3854,6 +4132,10 @@ $($panels.ToString())
       titre.textContent = vans.length + ' VAN : ' + liste.join(', ');
       cols.gauche.appendChild(titre);
       ajouterPlansCommande(cols.milieu, brut, info);
+      if (window.PLANI_3D && zone.id === 'rapport-PILOT') {
+        cols.droite.parentNode.className += ' avec-3d';
+        ajouterVue3d(cols.droite);
+      }
     }
     if (count) zone.appendChild(cadre);
   }
@@ -5467,6 +5749,8 @@ function Invoke-PlaniMaj {
         if ($null -ne $pilotRows) { $pilotCount = $pilotRows.Count }
         Write-PlaniLog -Text ('Pilot : ' + $pilotCount + ' commande(s) (entrée EL après J - 60, ou semaine de passage)') -ColorName 'Green'
         $sopPeriode = Get-PlaniSopPeriode -Config $config
+        $vue3d = Get-PlaniVue3D -Config $config
+        if ($vue3d) { Write-PlaniLog -Text 'Vue 3D du bus : activee (case 3D).' -ColorName 'Green' }
         $sopCommandes = @(Get-PlaniSopCommandes -PilotRows $pilotRows -Lignes $lignes -CommandeParVp $commandeParVp -VanMethode $vanMethode -Day $day -Depuis $sopPeriode.Depuis -Jusqua $sopPeriode.Jusqua)
         $sopPilot = @($sopCommandes | Where-Object { $_.Origine -eq 'Pilot' }).Count
         Write-PlaniLog -Text ('SOP : Entrée EL de J - ' + $sopPeriode.Depuis + ' à J + ' + $sopPeriode.Jusqua + ' : ' + $sopPilot + ' commande(s) de Pilot sur ' + $pilotCount + ', plus ' + ($sopCommandes.Count - $sopPilot) + ' du planning des lignes') -ColorName 'Green'
@@ -5490,7 +5774,7 @@ function Invoke-PlaniMaj {
             Write-PlaniLog -Text 'Logo liaison intégré à la page.' -ColorName 'Green'
         }
         Write-PlaniLog -Text 'Ecriture du HTML...'
-        $html = New-PlaniProdHtml -CommandeParVp $commandeParVp -SuiveurParCommande $suiveurParCommande -Modeles $modeles -Lignes $lignes -Day $day -OpenCommandes $openCommandes -LiaisonItems $liaison.Items -PilotRows $pilotRows -Resumes $resumes -LogoDataUri $logoDataUri -EchangeLogoDataUri $echangeLogoUri -PlansDir (Resolve-PlaniPlansDir -Config $config -NonoRoot $nonoRoot) -SopParCommande $sopParCommande -SopPeriode $sopPeriode
+        $html = New-PlaniProdHtml -CommandeParVp $commandeParVp -SuiveurParCommande $suiveurParCommande -Modeles $modeles -Lignes $lignes -Day $day -OpenCommandes $openCommandes -LiaisonItems $liaison.Items -PilotRows $pilotRows -Resumes $resumes -LogoDataUri $logoDataUri -EchangeLogoDataUri $echangeLogoUri -PlansDir (Resolve-PlaniPlansDir -Config $config -NonoRoot $nonoRoot) -SopParCommande $sopParCommande -SopPeriode $sopPeriode -Vue3D $vue3d
         $utf8 = New-Object System.Text.UTF8Encoding $true
         [System.IO.File]::WriteAllText($outputFile, $html, $utf8)
         Write-PlaniLog -Text ('Plani_prod.html ecrit : ' + $outputFile) -ColorName 'Green'

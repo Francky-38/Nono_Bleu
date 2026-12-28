@@ -1,3 +1,6 @@
+V393 - Plani_prod : largeurs des colonnes du tableau Pilot figees, elles ne changent plus quand on filtre 1er VAN, Marche ou Commande
+V392 - Maj_Plani : icone Plani_prod a droite de Construire, ferme la fenetre et ouvre Plani_prod.html ; vue 3D sans titre ni aide, colonne 3D un peu plus large, porte avant pivotante ouverte vers l'exterieur
+V391 - Plani_prod : case 3D dans Maj_Plani (decochée par défaut, Vue3D dans le profil actif) ; onglet Pilot : vue Three.js du bus dans la 3e colonne du détail, rotation à la souris, zoom molette, portes doubles avant pivotantes et arrière coulissantes ouvrables au clic
 V390 - Plani_prod : logo meteo remplace par des icones SVG dessinees (soleil, lune, nuages, brume, averse, pluie, neige, orage ; jour et nuit), plus grandes et plus lisibles que les emojis
 V389 - Plani_prod : info-bulle Realise par Franck Ginhoux deplacee sur le logo ; sapin remplace par une galette des rois (laius en info-bulle, clic = couronne qui apparait puis disparait, du 26 decembre a fin janvier) ; info-bulle ephemeride sur Genere le (saint du jour, fetes, soleil a Annonay, lune, semaine) ; Pere Noel remplace par un logo meteo du jour a Annonay (Open-Meteo, info-bulle detaillee, valeur de secours integree a la generation)
 V388 - IHM_NONO : logo Notes NONO legerement reduit (26 px de haut au lieu de 30)

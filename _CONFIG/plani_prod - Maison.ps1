@@ -24,6 +24,7 @@ $Config = @{
     LiaisonPath = 'C:\Users\franc\Projects\__Donnees_test_pour_Nono_bleu\Données intranet\test_liaison.xlsm'
     SopDepuisJ = 7
     SopJusquaJ = 14
+    Vue3D = $true
 }
 
 $Config
