@@ -13,8 +13,12 @@
                        "Texte":  "Vérifier temps de traitement et taille Plani_prod en fonction de la plage de ramasse"
                    },
                    {
-                       "Date":  "26/12/2026 18:45",
-                       "Texte":  "Comment on sait si les portes sont batentes ou coulissantes"
+                       "Date":  "28/12/2026 17:55",
+                       "Texte":  "Trouver le moyen d\u0027avoir la config des portes des commandes"
+                   },
+                   {
+                       "Date":  "28/12/2026 17:55",
+                       "Texte":  "Récupérer un plan de découpe"
                    }
                ]
 }
