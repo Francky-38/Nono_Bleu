@@ -2244,7 +2244,7 @@ function Get-PlaniSopPeriode {
 }
 
 function Get-PlaniVue3D {
-    # Vue 3D du bus dans l'onglet Pilot (case "3D" de Maj_Plani) : Vue3D dans _CONFIG\plani_prod.ps1, desactivee par defaut.
+    # Vue 3D du bus dans l'onglet Pilot et les onglets de ligne (case "3D" de Maj_Plani) : Vue3D dans _CONFIG\plani_prod.ps1, desactivee par defaut.
     param($Config)
 
     if ($null -eq $Config -or $Config -isnot [hashtable] -or -not $Config.ContainsKey('Vue3D')) { return $false }
@@ -4132,7 +4132,8 @@ $threeHtml<script>window.PLANI_3D = $vue3dJs;</script>
       titre.textContent = vans.length + ' VAN : ' + liste.join(', ');
       cols.gauche.appendChild(titre);
       ajouterPlansCommande(cols.milieu, brut, info);
-      if (window.PLANI_3D && zone.id === 'rapport-PILOT') {
+      // Vue 3D dans la 3e colonne du cadre Suivi, pour Pilot comme pour les onglets de ligne.
+      if (window.PLANI_3D) {
         cols.droite.parentNode.className += ' avec-3d';
         ajouterVue3d(cols.droite);
       }
