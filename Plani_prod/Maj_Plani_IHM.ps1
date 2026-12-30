@@ -61,7 +61,7 @@ $script:SopJusquaBox.Size = New-Object System.Drawing.Size(60, 24)
 $script:SopJusquaBox.Location = New-Object System.Drawing.Point(332, 18)
 [void]$form.Controls.Add($script:SopJusquaBox)
 
-# Case "3D" : vue 3D du bus dans l'onglet Pilot de Plani_prod (Vue3D dans _CONFIG\plani_prod.ps1, profil actif).
+# Case "3D" : vue 3D du bus dans l'onglet Pilot et les onglets de ligne de Plani_prod (Vue3D dans _CONFIG\plani_prod.ps1, profil actif).
 $vue3dInitiale = $false
 try {
     $vue3dInitiale = Get-PlaniVue3D -Config (Import-PlaniConfig -LiteralPath $configPath)
@@ -75,7 +75,7 @@ $script:Vue3dBox.Checked = [bool]$vue3dInitiale
 $script:Vue3dBox.Location = New-Object System.Drawing.Point(412, 20)
 [void]$form.Controls.Add($script:Vue3dBox)
 $vue3dTip = New-Object System.Windows.Forms.ToolTip
-$vue3dTip.SetToolTip($script:Vue3dBox, 'Afficher une vue 3D du bus dans le détail de la commande (onglet Pilot)')
+$vue3dTip.SetToolTip($script:Vue3dBox, 'Afficher une vue 3D du bus dans le détail de la commande (onglets Pilot, EL0, NG0 et EG0)')
 
 $script:BuildButton = New-Object System.Windows.Forms.Button
 $script:BuildButton.Text = 'Construire Plani_prod'

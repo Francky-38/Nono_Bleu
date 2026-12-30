@@ -1,3 +1,4 @@
+V395 - Plani_prod : vue 3D du bus ajoutee aussi dans la 3e colonne du cadre Suivi des onglets de ligne (EL0, NG0, EG0), meme vue Three.js que Pilot, commandee par la case 3D de Maj_Plani
 V394 - Maj_Plani : fond rouge sur le bouton Construire Plani_prod, meme couleur que le bouton Lancer le ramassage du Drainer (onglet Commandes)
 V393 - Plani_prod : largeurs des colonnes du tableau Pilot figees, elles ne changent plus quand on filtre 1er VAN, Marche ou Commande
 V392 - Maj_Plani : icone Plani_prod a droite de Construire, ferme la fenetre et ouvre Plani_prod.html ; vue 3D sans titre ni aide, colonne 3D un peu plus large, porte avant pivotante ouverte vers l'exterieur
