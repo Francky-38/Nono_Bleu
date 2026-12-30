@@ -81,6 +81,10 @@ $script:BuildButton = New-Object System.Windows.Forms.Button
 $script:BuildButton.Text = 'Construire Plani_prod'
 $script:BuildButton.Size = New-Object System.Drawing.Size(180, 28)
 $script:BuildButton.Location = New-Object System.Drawing.Point(564, 16)
+# Meme fond que le bouton "Lancer le ramassage" du Drainer (_ROBOTS\drainer\Show-DrainerGui.ps1).
+$script:BuildButton.UseVisualStyleBackColor = $false
+$script:BuildButton.FlatStyle = 'Standard'
+$script:BuildButton.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
 [void]$form.Controls.Add($script:BuildButton)
 
 # Icone Plani_prod a droite du bouton : ferme Maj_Plani et ouvre Plani_prod.html.
