@@ -1,3 +1,5 @@
+V397 - Application de test : l onglet s appelle test Trig_NONO et un bouton Lancer l automation est ajoute
+V396 - Application de test : nouvel onglet en tete pour choisir un fichier et le deposer sur le dossier Google Drive indique
 V395 - Plani_prod : vue 3D du bus ajoutee aussi dans la 3e colonne du cadre Suivi des onglets de ligne (EL0, NG0, EG0), meme vue Three.js que Pilot, commandee par la case 3D de Maj_Plani
 V394 - Maj_Plani : fond rouge sur le bouton Construire Plani_prod, meme couleur que le bouton Lancer le ramassage du Drainer (onglet Commandes)
 V393 - Plani_prod : largeurs des colonnes du tableau Pilot figees, elles ne changent plus quand on filtre 1er VAN, Marche ou Commande
