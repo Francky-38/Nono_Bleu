@@ -41,6 +41,8 @@ function Import-TestConfigHashtable {
 
 $script:NonoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 . (Join-Path $script:NonoRoot 'Commandes_Hautes\suivi-commandes\lib\CommandePlansBe.ps1')
+$script:DriveFolderId = '11nl3tQe32R8ekwBKgJCap41laZ9MooJx'
+$script:DriveFolderUrl = 'https://drive.google.com/drive/folders/11nl3tQe32R8ekwBKgJCap41laZ9MooJx?usp=drive_link'
 $script:PilotageConfig = Import-TestConfigHashtable -LiteralPath (Join-Path $script:NonoRoot '_CONFIG\commandes.ps1')
 $script:LiaisonConfig = Import-TestConfigHashtable -LiteralPath (Join-Path $script:NonoRoot '_CONFIG\plani_prod.ps1')
 $script:DefaultUrl1 = 'https://ivecogroup.sharepoint.com/sites/INDICATEURSPilotages/Documents partages/Rédacteurs technique/SAISIE_Pilotages.xlsm'
@@ -1239,6 +1241,396 @@ function New-BeTestWorkbook {
     finally { $zip.Dispose() }
 }
 
+
+function Get-DriveOAuthPath {
+    return (Join-Path (Join-Path $script:NonoRoot '_DATA') 'google_drive_oauth.json')
+}
+
+function Get-DriveJsonText {
+    param($Object, [string]$Name)
+    if ($null -eq $Object) {
+        return ''
+    }
+    $property = $Object.PSObject.Properties[$Name]
+    if ($null -eq $property -or $null -eq $property.Value) {
+        return ''
+    }
+    return ([string]$property.Value).Trim()
+}
+
+function Get-DriveOAuthStatus {
+    param([string]$LiteralPath = '')
+    if ([string]::IsNullOrWhiteSpace($LiteralPath)) {
+        $LiteralPath = Get-DriveOAuthPath
+    }
+    if (-not (Test-Path -LiteralPath $LiteralPath -PathType Leaf)) {
+        return [pscustomobject]@{
+            Ok           = $false
+            Mode         = ''
+            Path         = $LiteralPath
+            Message      = ("Dépôt Drive impossible : un lien de partage ne permet pas d'écrire dans le dossier. Fichier d'identifiants OAuth absent : {0}. Ce fichier local doit contenir access_token, ou bien client_id, client_secret et refresh_token. Aucun envoi n'a été fait." -f $LiteralPath)
+            AccessToken  = ''
+            ClientId     = ''
+            ClientSecret = ''
+            RefreshToken = ''
+        }
+    }
+    try {
+        $json = [System.IO.File]::ReadAllText($LiteralPath) | ConvertFrom-Json
+    }
+    catch {
+        return [pscustomobject]@{
+            Ok           = $false
+            Mode         = ''
+            Path         = $LiteralPath
+            Message      = ("Dépôt Drive impossible : le fichier d'identifiants est illisible ({0}). Aucun envoi n'a été fait." -f $LiteralPath)
+            AccessToken  = ''
+            ClientId     = ''
+            ClientSecret = ''
+            RefreshToken = ''
+        }
+    }
+    $access = Get-DriveJsonText -Object $json -Name 'access_token'
+    $clientId = Get-DriveJsonText -Object $json -Name 'client_id'
+    $clientSecret = Get-DriveJsonText -Object $json -Name 'client_secret'
+    $refresh = Get-DriveJsonText -Object $json -Name 'refresh_token'
+    if (-not [string]::IsNullOrWhiteSpace($clientId) -and -not [string]::IsNullOrWhiteSpace($clientSecret) -and -not [string]::IsNullOrWhiteSpace($refresh)) {
+        return [pscustomobject]@{
+            Ok           = $true
+            Mode         = 'refresh'
+            Path         = $LiteralPath
+            Message      = ''
+            AccessToken  = ''
+            ClientId     = $clientId
+            ClientSecret = $clientSecret
+            RefreshToken = $refresh
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($access)) {
+        return [pscustomobject]@{
+            Ok           = $true
+            Mode         = 'access'
+            Path         = $LiteralPath
+            Message      = ''
+            AccessToken  = $access
+            ClientId     = ''
+            ClientSecret = ''
+            RefreshToken = ''
+        }
+    }
+    $missing = New-Object System.Collections.Generic.List[string]
+    if ([string]::IsNullOrWhiteSpace($clientId)) { [void]$missing.Add('client_id') }
+    if ([string]::IsNullOrWhiteSpace($clientSecret)) { [void]$missing.Add('client_secret') }
+    if ([string]::IsNullOrWhiteSpace($refresh)) { [void]$missing.Add('refresh_token') }
+    return [pscustomobject]@{
+        Ok           = $false
+        Mode         = ''
+        Path         = $LiteralPath
+        Message      = ("Dépôt Drive impossible : le fichier {0} ne contient pas d'identifiants utilisables. Il manque access_token, ou bien : {1}. Aucun envoi n'a été fait." -f $LiteralPath, ($missing -join ', '))
+        AccessToken  = ''
+        ClientId     = ''
+        ClientSecret = ''
+        RefreshToken = ''
+    }
+}
+
+function Get-DriveAccessToken {
+    param($Status)
+    if ($Status.Mode -eq 'access') {
+        return [pscustomobject]@{ Ok = $true; Token = [string]$Status.AccessToken; Message = '' }
+    }
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $body = 'client_id={0}&client_secret={1}&refresh_token={2}&grant_type=refresh_token' -f `
+            [Uri]::EscapeDataString([string]$Status.ClientId), `
+            [Uri]::EscapeDataString([string]$Status.ClientSecret), `
+            [Uri]::EscapeDataString([string]$Status.RefreshToken)
+        $response = Invoke-RestMethod -Method Post -Uri 'https://oauth2.googleapis.com/token' -ContentType 'application/x-www-form-urlencoded' -Body $body
+        $token = [string]$response.access_token
+        if ([string]::IsNullOrWhiteSpace($token)) {
+            return [pscustomobject]@{ Ok = $false; Token = ''; Message = "Dépôt Drive impossible : le renouvellement OAuth n'a pas renvoyé de jeton d'accès. Aucun envoi n'a été fait." }
+        }
+        return [pscustomobject]@{ Ok = $true; Token = $token; Message = '' }
+    }
+    catch {
+        return [pscustomobject]@{ Ok = $false; Token = ''; Message = ("Dépôt Drive impossible : échec du renouvellement du jeton OAuth ({0}). Aucun envoi n'a été fait." -f $_.Exception.Message) }
+    }
+}
+
+function Read-DriveHttpError {
+    param($ErrorRecord)
+    $detail = [string]$ErrorRecord.Exception.Message
+    $response = $ErrorRecord.Exception.Response
+    if ($null -ne $response) {
+        try {
+            $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+            try {
+                $body = $reader.ReadToEnd()
+                if (-not [string]::IsNullOrWhiteSpace($body)) {
+                    $detail = $body
+                }
+            }
+            finally {
+                $reader.Close()
+            }
+        }
+        catch {
+        }
+    }
+    if ($detail.Length -gt 400) {
+        $detail = $detail.Substring(0, 400)
+    }
+    return $detail
+}
+
+function Send-FileToGoogleDrive {
+    param(
+        [string]$FilePath,
+        [string]$AccessToken,
+        [string]$FolderId
+    )
+    $fileName = [System.IO.Path]::GetFileName($FilePath)
+    $fileBytes = [System.IO.File]::ReadAllBytes($FilePath)
+    $boundary = 'nono' + [guid]::NewGuid().ToString('N')
+    $metadata = (@{ name = $fileName; parents = @($FolderId) } | ConvertTo-Json -Compress)
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $prefix = $utf8.GetBytes(("--{0}`r`nContent-Type: application/json; charset=UTF-8`r`n`r`n{1}`r`n--{0}`r`nContent-Type: application/octet-stream`r`n`r`n" -f $boundary, $metadata))
+    $suffix = $utf8.GetBytes(("`r`n--{0}--`r`n" -f $boundary))
+    $payload = New-Object byte[] ($prefix.Length + $fileBytes.Length + $suffix.Length)
+    [System.Buffer]::BlockCopy($prefix, 0, $payload, 0, $prefix.Length)
+    [System.Buffer]::BlockCopy($fileBytes, 0, $payload, $prefix.Length, $fileBytes.Length)
+    [System.Buffer]::BlockCopy($suffix, 0, $payload, ($prefix.Length + $fileBytes.Length), $suffix.Length)
+
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $request = [System.Net.HttpWebRequest]::Create('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink')
+    $request.Method = 'POST'
+    $request.Headers.Add('Authorization', ('Bearer ' + $AccessToken))
+    $request.ContentType = ('multipart/related; boundary=' + $boundary)
+    $request.ContentLength = $payload.Length
+    $request.Timeout = 120000
+    $stream = $request.GetRequestStream()
+    try {
+        $stream.Write($payload, 0, $payload.Length)
+    }
+    finally {
+        $stream.Close()
+    }
+    $response = $request.GetResponse()
+    try {
+        $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+        try {
+            $json = $reader.ReadToEnd() | ConvertFrom-Json
+        }
+        finally {
+            $reader.Close()
+        }
+    }
+    finally {
+        $response.Close()
+    }
+    return $json
+}
+
+function Start-DriveUpload {
+    $box = $script:DriveJournal
+    $path = $script:DriveFileBox.Text.Trim().Trim('"')
+    if ([string]::IsNullOrWhiteSpace($path) -or -not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        [System.Windows.Forms.MessageBox]::Show('Sélectionnez un fichier à déposer.', 'Application de test', 'OK', 'Information') | Out-Null
+        return
+    }
+    $status = Get-DriveOAuthStatus
+    if (-not $status.Ok) {
+        Add-Journal -Text $status.Message -Color ([System.Drawing.Color]::DarkRed) -Box $box
+        [System.Windows.Forms.MessageBox]::Show($status.Message, 'Application de test', 'OK', 'Warning') | Out-Null
+        return
+    }
+    $script:DriveUploadButton.Enabled = $false
+    $script:DriveTab.UseWaitCursor = $true
+    [System.Windows.Forms.Application]::DoEvents()
+    try {
+        Add-Journal -Text ('Préparation du dépôt de ' + [System.IO.Path]::GetFileName($path) + '...') -Box $box
+        $token = Get-DriveAccessToken -Status $status
+        if (-not $token.Ok) {
+            Add-Journal -Text $token.Message -Color ([System.Drawing.Color]::DarkRed) -Box $box
+            [System.Windows.Forms.MessageBox]::Show($token.Message, 'Application de test', 'OK', 'Warning') | Out-Null
+            return
+        }
+        $uploaded = Send-FileToGoogleDrive -FilePath $path -AccessToken $token.Token -FolderId $script:DriveFolderId
+        $link = [string]$uploaded.webViewLink
+        $id = [string]$uploaded.id
+        $done = ('Fichier déposé dans le dossier Drive : {0}' -f [string]$uploaded.name)
+        if (-not [string]::IsNullOrWhiteSpace($id)) {
+            $done = $done + ' (id ' + $id + ')'
+        }
+        if (-not [string]::IsNullOrWhiteSpace($link)) {
+            $done = $done + ' ' + $link
+        }
+        Add-Journal -Text $done -Color ([System.Drawing.Color]::DarkGreen) -Box $box
+    }
+    catch {
+        $detail = Read-DriveHttpError -ErrorRecord $_
+        $message = ("Dépôt Drive impossible : {0} Aucun envoi réussi n'est confirmé." -f $detail)
+        Add-Journal -Text $message -Color ([System.Drawing.Color]::DarkRed) -Box $box
+        [System.Windows.Forms.MessageBox]::Show($message, 'Application de test', 'OK', 'Error') | Out-Null
+    }
+    finally {
+        $script:DriveUploadButton.Enabled = $true
+        $script:DriveTab.UseWaitCursor = $false
+    }
+}
+
+
+function Get-TrigAutomationPath {
+    return (Join-Path (Join-Path $script:NonoRoot '_DATA') 'trig_nono_automation.json')
+}
+
+function Get-TrigAutomationStatus {
+    param([string]$LiteralPath = '')
+    if ([string]::IsNullOrWhiteSpace($LiteralPath)) {
+        $LiteralPath = Get-TrigAutomationPath
+    }
+    if (-not (Test-Path -LiteralPath $LiteralPath -PathType Leaf)) {
+        return [pscustomobject]@{
+            Ok         = $false
+            Path       = $LiteralPath
+            Message    = ("L'automation n'est pas encore configurée : fichier local absent : {0}. Il devra contenir webhook_url et key. Aucun envoi n'a été fait." -f $LiteralPath)
+            WebhookUrl = ''
+            Key        = ''
+        }
+    }
+    try {
+        $json = [System.IO.File]::ReadAllText($LiteralPath) | ConvertFrom-Json
+    }
+    catch {
+        return [pscustomobject]@{
+            Ok         = $false
+            Path       = $LiteralPath
+            Message    = ("L'automation n'est pas encore configurée : le fichier {0} est illisible. Aucun envoi n'a été fait." -f $LiteralPath)
+            WebhookUrl = ''
+            Key        = ''
+        }
+    }
+    $url = Get-DriveJsonText -Object $json -Name 'webhook_url'
+    $key = Get-DriveJsonText -Object $json -Name 'key'
+    $missing = New-Object System.Collections.Generic.List[string]
+    if ([string]::IsNullOrWhiteSpace($url)) { [void]$missing.Add('webhook_url') }
+    if ([string]::IsNullOrWhiteSpace($key)) { [void]$missing.Add('key') }
+    if ($missing.Count -gt 0) {
+        return [pscustomobject]@{
+            Ok         = $false
+            Path       = $LiteralPath
+            Message    = ("L'automation n'est pas encore configurée : le fichier {0} est incomplet. Champs manquants : {1}. Aucun envoi n'a été fait." -f $LiteralPath, ($missing -join ', '))
+            WebhookUrl = ''
+            Key        = ''
+        }
+    }
+    $uri = $null
+    if (-not [Uri]::TryCreate($url, [UriKind]::Absolute, [ref]$uri) -or ($uri.Scheme -ne 'https' -and $uri.Scheme -ne 'http')) {
+        return [pscustomobject]@{
+            Ok         = $false
+            Path       = $LiteralPath
+            Message    = ("L'automation n'est pas encore configurée : webhook_url de {0} n'est pas une adresse http ou https. Aucun envoi n'a été fait." -f $LiteralPath)
+            WebhookUrl = ''
+            Key        = ''
+        }
+    }
+    return [pscustomobject]@{
+        Ok         = $true
+        Path       = $LiteralPath
+        Message    = ''
+        WebhookUrl = $url
+        Key        = $key
+    }
+}
+
+function Hide-TrigSecret {
+    param([string]$Text, [string]$Secret)
+    if ([string]::IsNullOrEmpty($Text) -or [string]::IsNullOrEmpty($Secret)) {
+        return $Text
+    }
+    return $Text.Replace($Secret, '***')
+}
+
+function Send-TrigAutomationWebhook {
+    param(
+        [string]$WebhookUrl,
+        [string]$Key,
+        [string]$FileName
+    )
+    $payloadText = (@{
+        source = 'Application de test'
+        action = 'lancer'
+        file   = [string]$FileName
+    } | ConvertTo-Json -Compress)
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $payload = $utf8.GetBytes($payloadText)
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $request = [System.Net.HttpWebRequest]::Create($WebhookUrl)
+    $request.Method = 'POST'
+    $request.Headers.Add('Authorization', ('Bearer ' + $Key))
+    $request.ContentType = 'application/json; charset=UTF-8'
+    $request.ContentLength = $payload.Length
+    $request.Timeout = 60000
+    $stream = $request.GetRequestStream()
+    try {
+        $stream.Write($payload, 0, $payload.Length)
+    }
+    finally {
+        $stream.Close()
+    }
+    $response = $request.GetResponse()
+    try {
+        $status = [int]$response.StatusCode
+        $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+        try {
+            $body = $reader.ReadToEnd()
+        }
+        finally {
+            $reader.Close()
+        }
+    }
+    finally {
+        $response.Close()
+    }
+    return [pscustomobject]@{
+        StatusCode = $status
+        Body       = (Hide-TrigSecret -Text $body -Secret $Key)
+    }
+}
+
+function Start-TrigAutomation {
+    $box = $script:DriveJournal
+    $status = Get-TrigAutomationStatus
+    if (-not $status.Ok) {
+        Add-Journal -Text $status.Message -Color ([System.Drawing.Color]::DarkRed) -Box $box
+        [System.Windows.Forms.MessageBox]::Show($status.Message, 'Application de test', 'OK', 'Warning') | Out-Null
+        return
+    }
+    $fileName = ''
+    $selected = $script:DriveFileBox.Text.Trim().Trim('"')
+    if (-not [string]::IsNullOrWhiteSpace($selected)) {
+        $fileName = [System.IO.Path]::GetFileName($selected)
+    }
+    $script:TrigAutomationButton.Enabled = $false
+    $script:DriveTab.UseWaitCursor = $true
+    [System.Windows.Forms.Application]::DoEvents()
+    try {
+        Add-Journal -Text "Envoi de la demande de lancement de l'automation..." -Box $box
+        $result = Send-TrigAutomationWebhook -WebhookUrl $status.WebhookUrl -Key $status.Key -FileName $fileName
+        Add-Journal -Text ("Demande de lancement envoyée au webhook (HTTP {0})." -f $result.StatusCode) -Color ([System.Drawing.Color]::DarkGreen) -Box $box
+    }
+    catch {
+        $detail = Hide-TrigSecret -Text (Read-DriveHttpError -ErrorRecord $_) -Secret $status.Key
+        $message = ("Lancement de l'automation impossible : {0} Aucun lancement réussi n'est confirmé." -f $detail)
+        Add-Journal -Text $message -Color ([System.Drawing.Color]::DarkRed) -Box $box
+        [System.Windows.Forms.MessageBox]::Show($message, 'Application de test', 'OK', 'Error') | Out-Null
+    }
+    finally {
+        $script:TrigAutomationButton.Enabled = $true
+        $script:DriveTab.UseWaitCursor = $false
+    }
+}
+
 function Invoke-SelfTest {
     $sample = Find-CommandeDetails -Order '202601215SA' `
         -Orders @('Commande', '202601215SA', '202600463SA') `
@@ -1364,6 +1756,51 @@ function Invoke-SelfTest {
     finally {
         Remove-Item -LiteralPath $beRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
+    if ($script:DriveFolderId -ne '11nl3tQe32R8ekwBKgJCap41laZ9MooJx') { throw 'Identifiant du dossier Drive inattendu.' }
+    $driveMissingPath = Join-Path $env:TEMP ('drive-oauth-absent-' + [guid]::NewGuid().ToString('n') + '.json')
+    $driveMissing = Get-DriveOAuthStatus -LiteralPath $driveMissingPath
+    if ($driveMissing.Ok) { throw 'Identifiants Drive absents : échec attendu.' }
+    if ($driveMissing.Message -notmatch "Aucun envoi n'a été fait") { throw 'Message Drive sans identifiants inattendu.' }
+    $drivePartialPath = Join-Path $env:TEMP ('drive-oauth-partiel-' + [guid]::NewGuid().ToString('n') + '.json')
+    $driveReadyPath = Join-Path $env:TEMP ('drive-oauth-pret-' + [guid]::NewGuid().ToString('n') + '.json')
+    try {
+        [System.IO.File]::WriteAllText($drivePartialPath, '{"client_id":"exemple-client"}')
+        $drivePartial = Get-DriveOAuthStatus -LiteralPath $drivePartialPath
+        if ($drivePartial.Ok) { throw 'Identifiants Drive incomplets : échec attendu.' }
+        if ($drivePartial.Message -notmatch 'client_secret' -or $drivePartial.Message -notmatch 'refresh_token') { throw 'Champs Drive manquants non signalés.' }
+        if ($drivePartial.Message -match 'exemple-client') { throw 'Une valeur d''identifiant Drive ne doit pas être affichée.' }
+        [System.IO.File]::WriteAllText($driveReadyPath, '{"access_token":"jeton-factice"}')
+        $driveReady = Get-DriveOAuthStatus -LiteralPath $driveReadyPath
+        if (-not $driveReady.Ok -or $driveReady.Mode -ne 'access') { throw 'Jeton Drive local non reconnu.' }
+        if ($driveReady.Message -match 'jeton-factice') { throw 'Le jeton Drive ne doit pas être affiché.' }
+    }
+    finally {
+        Remove-Item -LiteralPath $drivePartialPath -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $driveReadyPath -Force -ErrorAction SilentlyContinue
+    }
+    $trigMissingPath = Join-Path $env:TEMP ('trig-automation-absent-' + [guid]::NewGuid().ToString('n') + '.json')
+    $trigMissing = Get-TrigAutomationStatus -LiteralPath $trigMissingPath
+    if ($trigMissing.Ok) { throw 'Automation absente : échec attendu.' }
+    if ($trigMissing.Message -notmatch "L'automation n'est pas encore configurée" -or $trigMissing.Message -notmatch "Aucun envoi n'a été fait") { throw 'Message automation absente inattendu.' }
+    $trigPartialPath = Join-Path $env:TEMP ('trig-automation-partiel-' + [guid]::NewGuid().ToString('n') + '.json')
+    $trigReadyPath = Join-Path $env:TEMP ('trig-automation-pret-' + [guid]::NewGuid().ToString('n') + '.json')
+    try {
+        [System.IO.File]::WriteAllText($trigPartialPath, '{"webhook_url":"https://exemple.invalid/hook"}')
+        $trigPartial = Get-TrigAutomationStatus -LiteralPath $trigPartialPath
+        if ($trigPartial.Ok) { throw 'Automation incomplète : échec attendu.' }
+        if ($trigPartial.Message -notmatch 'key') { throw 'Champ key manquant non signalé.' }
+        if ($trigPartial.Message -match 'exemple.invalid') { throw 'Une valeur d''automation ne doit pas être affichée.' }
+        [System.IO.File]::WriteAllText($trigReadyPath, '{"webhook_url":"https://exemple.invalid/hook","key":"cle-factice"}')
+        $trigReady = Get-TrigAutomationStatus -LiteralPath $trigReadyPath
+        if (-not $trigReady.Ok) { throw 'Configuration automation locale non reconnue.' }
+        if ($trigReady.Message -match 'cle-factice') { throw 'La clé automation ne doit pas être affichée.' }
+        $hidden = Hide-TrigSecret -Text 'erreur cle-factice' -Secret 'cle-factice'
+        if ($hidden -match 'cle-factice') { throw 'La clé automation doit être masquée.' }
+    }
+    finally {
+        Remove-Item -LiteralPath $trigPartialPath -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $trigReadyPath -Force -ErrorAction SilentlyContinue
+    }
     'logique ok'
     'direct=' + $direct
 }
@@ -1419,6 +1856,13 @@ $tabs.Location = New-Object System.Drawing.Point(8, 8)
 $tabs.Size = New-Object System.Drawing.Size(924, 684)
 $tabs.Padding = New-Object System.Drawing.Point(12, 6)
 [void]$form.Controls.Add($tabs)
+
+$drivePage = New-Object System.Windows.Forms.TabPage
+$drivePage.Text = 'test Trig_NONO'
+$drivePage.BackColor = [System.Drawing.Color]::White
+$drivePage.UseVisualStyleBackColor = $false
+$script:DriveTab = $drivePage
+[void]$tabs.TabPages.Add($drivePage)
 
 $bePage = New-Object System.Windows.Forms.TabPage
 $bePage.Text = 'Récup info dans fic BE'
@@ -1638,8 +2082,71 @@ $script:BeJournal.BackColor = [System.Drawing.Color]::White
 $script:BeJournal.Font = New-Object System.Drawing.Font('Consolas', 9)
 [void]$script:UiParent.Controls.Add($script:BeJournal)
 
+$script:UiParent = $drivePage
+
+[void](Add-FieldLabel -Text 'Fichier à déposer' -X 16 -Y 12)
+$script:DriveFileBox = Add-FieldBox -Text '' -X 16 -Y 32 -Width 780
+$script:DriveFileBrowse = New-Object System.Windows.Forms.Button
+$script:DriveFileBrowse.Text = 'Parcourir...'
+$script:DriveFileBrowse.Location = New-Object System.Drawing.Point(806, 30)
+$script:DriveFileBrowse.Size = New-Object System.Drawing.Size(100, 27)
+$script:DriveFileBrowse.UseVisualStyleBackColor = $false
+$script:DriveFileBrowse.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
+$script:DriveFileBrowse.Add_Click({
+    $dialog = New-Object System.Windows.Forms.OpenFileDialog
+    $dialog.Filter = 'Tous les fichiers (*.*)|*.*'
+    $dialog.FileName = [System.IO.Path]::GetFileName($script:DriveFileBox.Text)
+    if ($dialog.ShowDialog() -eq 'OK') {
+        $script:DriveFileBox.Text = $dialog.FileName
+    }
+})
+[void]$script:UiParent.Controls.Add($script:DriveFileBrowse)
+
+[void](Add-FieldLabel -Text 'Dossier Google Drive' -X 16 -Y 70)
+$script:DriveFolderBox = Add-FieldBox -Text $script:DriveFolderUrl -X 16 -Y 90 -Width 890
+$script:DriveFolderBox.ReadOnly = $true
+
+$script:DriveHelp = New-Object System.Windows.Forms.Label
+$script:DriveHelp.Text = "Le lien de partage ne permet pas d'écrire. Le dépôt utilise le fichier local _DATA\google_drive_oauth.json (access_token, ou client_id, client_secret et refresh_token)."
+$script:DriveHelp.Location = New-Object System.Drawing.Point(16, 122)
+$script:DriveHelp.Size = New-Object System.Drawing.Size(890, 36)
+[void]$script:UiParent.Controls.Add($script:DriveHelp)
+
+$script:DriveUploadButton = New-Object System.Windows.Forms.Button
+$script:DriveUploadButton.Text = 'Déposer sur Google Drive'
+$script:DriveUploadButton.Location = New-Object System.Drawing.Point(16, 166)
+$script:DriveUploadButton.Size = New-Object System.Drawing.Size(260, 32)
+$script:DriveUploadButton.UseVisualStyleBackColor = $false
+$script:DriveUploadButton.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
+$script:DriveUploadButton.Add_Click({ Start-DriveUpload })
+[void]$script:UiParent.Controls.Add($script:DriveUploadButton)
+
+$script:TrigAutomationButton = New-Object System.Windows.Forms.Button
+$script:TrigAutomationButton.Text = "Lancer l'automation"
+$script:TrigAutomationButton.Location = New-Object System.Drawing.Point(288, 166)
+$script:TrigAutomationButton.Size = New-Object System.Drawing.Size(220, 32)
+$script:TrigAutomationButton.UseVisualStyleBackColor = $false
+$script:TrigAutomationButton.BackColor = [System.Drawing.Color]::FromArgb(230, 242, 252)
+$script:TrigAutomationButton.Add_Click({ Start-TrigAutomation })
+[void]$script:UiParent.Controls.Add($script:TrigAutomationButton)
+
+$script:TrigAutomationHelp = New-Object System.Windows.Forms.Label
+$script:TrigAutomationHelp.Text = "L'automation se lance seulement si le fichier local _DATA\trig_nono_automation.json contient webhook_url et key. Un bouton ne surveille pas l'arrivée d'un fichier dans Drive."
+$script:TrigAutomationHelp.Location = New-Object System.Drawing.Point(16, 204)
+$script:TrigAutomationHelp.Size = New-Object System.Drawing.Size(890, 32)
+[void]$script:UiParent.Controls.Add($script:TrigAutomationHelp)
+
+[void](Add-FieldLabel -Text 'Journal' -X 16 -Y 240)
+$script:DriveJournal = New-Object System.Windows.Forms.RichTextBox
+$script:DriveJournal.ReadOnly = $true
+$script:DriveJournal.Location = New-Object System.Drawing.Point(16, 260)
+$script:DriveJournal.Size = New-Object System.Drawing.Size(890, 342)
+$script:DriveJournal.BackColor = [System.Drawing.Color]::White
+$script:DriveJournal.Font = New-Object System.Drawing.Font('Consolas', 9)
+[void]$script:UiParent.Controls.Add($script:DriveJournal)
+
 $script:UiParent = $maqPage
-$tabs.SelectedTab = $bePage
+$tabs.SelectedTab = $drivePage
 
 [void](Add-FieldLabel -Text 'Maquette_GX' -X 16 -Y 12)
 $script:MaqTemplateBox = Add-FieldBox -Text 'C:\Users\franc\Projects\__Test\Maquette_GX-FT-.pptx' -X 16 -Y 32 -Width 780
@@ -1718,6 +2225,20 @@ $script:MaqJournal.Font = New-Object System.Drawing.Font('Consolas', 9)
 
 $form.Add_Shown({
     $form.BeginInvoke([action]{
+        $driveStatus = Get-DriveOAuthStatus
+        if ($driveStatus.Ok) {
+            Add-Journal -Text ('Identifiants Drive locaux trouvés : ' + $driveStatus.Path) -Color ([System.Drawing.Color]::DarkGreen) -Box $script:DriveJournal
+        }
+        else {
+            Add-Journal -Text $driveStatus.Message -Color ([System.Drawing.Color]::DarkRed) -Box $script:DriveJournal
+        }
+        $trigStatus = Get-TrigAutomationStatus
+        if ($trigStatus.Ok) {
+            Add-Journal -Text ('Configuration automation locale trouvée : ' + $trigStatus.Path) -Color ([System.Drawing.Color]::DarkGreen) -Box $script:DriveJournal
+        }
+        else {
+            Add-Journal -Text $trigStatus.Message -Color ([System.Drawing.Color]::DarkRed) -Box $script:DriveJournal
+        }
         Add-Journal -Text "Test d'accès aux deux fichiers..."
         Start-ExcelRead
     }) | Out-Null

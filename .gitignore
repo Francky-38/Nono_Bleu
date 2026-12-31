@@ -21,6 +21,8 @@ Thumbs.db
 # Secrets
 config.local.ps1
 secrets.ps1
+_DATA/google_drive_oauth.json
+_DATA/trig_nono_automation.json
 *.credential
 MyAutoHK/Module-IdentPass.ahk
 
